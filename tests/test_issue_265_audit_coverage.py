@@ -62,13 +62,81 @@ class AuditCoverageTests(TempRepo):
     def test_entity_severity_can_be_lowered(self):
         self.write(".websec.json", json.dumps({"audit": {"sinks": ["AuditLog.record"],
                                                          "entities": [{"name": "Integration", "severity": "low"}]}}))
-        self.assertEqual({r["severity"] for r in self.hits()}, {"LOW"})
+        by_route = {r["evidence"][0]["detail"].split("(`")[1].split("`)")[0] if "Mutating route" in r["evidence"][0]["detail"]
+                    else "delete": r["severity"] for r in self.hits()}
+        self.assertEqual(by_route["update"], "LOW")
+        self.assertEqual(by_route["delete"], "MEDIUM")   # a hard delete is never in the LOW band
 
     def test_bad_config_is_reported_not_guessed(self):
         self.write(".websec.json", json.dumps({"audit": {"sinks": [], "entities": []}}))
         facts = self.facts()
         self.assertEqual(self.hits(facts), [])
         self.assertIn("audit rule not configured", facts["coverage"]["optional_rules"]["audit"]["note"])
+
+    REPORT = """package com.acme.demo;
+import jakarta.persistence.*;
+import java.util.List;
+import org.springframework.web.bind.annotation.*;
+@Entity
+class Report {
+    @Id Long id;
+    String tenantId;
+    @OneToMany(mappedBy = "report", cascade = CascadeType.REMOVE, orphanRemoval = true)
+    List<Section> sections;
+}
+@RestController
+@RequestMapping("/api/reports")
+class ReportController {
+    private final ReportRepository repo;
+    private final TenantGuard tenants;
+    ReportController(ReportRepository repo, TenantGuard tenants) { this.repo = repo; this.tenants = tenants; }
+    @DeleteMapping("/{id}")
+    void delete(@PathVariable long id) {
+        tenants.requireMember(id);
+        repo.deleteById(id);
+    }
+}
+"""
+
+    def test_hard_delete_with_cascade_is_raised_and_explained(self):
+        self.write(".websec.json", json.dumps({"audit": {"sinks": ["AuditLog.record"],
+                                                         "entities": [{"name": "Report", "severity": "low"}]}}))
+        self.write("src/main/java/com/acme/demo/ReportController.java", self.REPORT)
+        rows = [r for r in self.hits() if "Report" in r["evidence"][0]["detail"]]
+        self.assertEqual([r["severity"] for r in rows], ["HIGH"])   # LOW floor lifted to MEDIUM, cascade +1
+        detail = rows[0]["evidence"][0]["detail"]
+        self.assertIn("Hard delete on `Report` cascades to child rows and writes no audit record", detail)
+        self.assertIn("No soft-delete path", detail)
+
+    def test_soft_delete_entity_keeps_the_configured_severity(self):
+        self.write(".websec.json", json.dumps({"audit": {"sinks": ["AuditLog.record"],
+                                                         "entities": [{"name": "Report", "severity": "low"}]}}))
+        self.write("src/main/java/com/acme/demo/ReportController.java",
+                   self.REPORT.replace("@Entity", "@Entity\n@org.hibernate.annotations.SQLDelete(sql = \"update report set deleted_at = now()\")"))
+        rows = [r for r in self.hits() if "Report" in r["evidence"][0]["detail"]]
+        self.assertEqual([r["severity"] for r in rows], ["LOW"])
+
+    def test_destructive_any_covers_unconfigured_entities(self):
+        self.write(".websec.json", json.dumps({"audit": {"sinks": ["AuditLog.record"], "entities": ["Integration"],
+                                                         "destructive": "any"}}))
+        self.write("src/main/java/com/acme/demo/ReportController.java", self.REPORT)
+        self.assertEqual([r["severity"] for r in self.hits() if "Report" in r["evidence"][0]["detail"]], ["HIGH"])
+
+    def test_unconfigured_entity_delete_is_ignored_by_default(self):
+        self.write(".websec.json", json.dumps(CONFIG))
+        self.write("src/main/java/com/acme/demo/ReportController.java", self.REPORT)
+        self.assertEqual([r for r in self.hits() if "Report" in r["evidence"][0]["detail"]], [])
+
+    def test_on_delete_cascade_in_schema_counts(self):
+        self.write(".websec.json", json.dumps({"audit": {"sinks": ["AuditLog.record"], "entities": ["Report"]}}))
+        self.write("src/main/java/com/acme/demo/ReportController.java",
+                   self.REPORT.replace('cascade = CascadeType.REMOVE, orphanRemoval = true', ''))
+        self.write("db/schema.sql", "create table section (report_id bigint references report(id) on delete cascade);")
+        self.assertEqual([r["severity"] for r in self.hits() if "Report" in r["evidence"][0]["detail"]], ["HIGH"])
+
+    def test_bad_destructive_value_is_reported(self):
+        self.write(".websec.json", json.dumps({"audit": {"sinks": ["A.b"], "entities": ["X"], "destructive": "sometimes"}}))
+        self.assertIn("destructive", self.facts()["coverage"]["optional_rules"]["audit"]["note"])
 
 
 if __name__ == "__main__":

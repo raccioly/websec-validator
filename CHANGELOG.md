@@ -30,7 +30,9 @@ extractor count stays 22), report a file and line, and each honors the negative 
   optional request parameter. (#264)
 - **Unaudited mutations** (`missing-audit-log`), configuration-driven. An `audit` block in
   `.websec.json` names the sinks and entities; Spring handlers that mutate an entity and reach no sink
-  within two calls are reported. Without the block the rule is silent and `coverage.json`
+  within two calls are reported. Hard deletes get delete-specific handling: never below MEDIUM, one
+  level up when the entity cascades (`CascadeType.REMOVE`/`ALL`, `orphanRemoval`, `ON DELETE CASCADE`),
+  a soft-delete note, and `audit.destructive: "any"` to cover entities not listed. Without the block the rule is silent and `coverage.json`
   `optional_rules.audit` says "audit rule not configured". Java and Kotlin only. (#265)
 - **Credential in the URL sent to analytics** (`analytics-url-leak`). A GA4/GTM tag plus a route or
   URL read carrying `token`, `access_token`, `id_token` or an OAuth `code`. Clean when

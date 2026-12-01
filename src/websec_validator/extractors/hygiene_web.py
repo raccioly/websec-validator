@@ -151,7 +151,10 @@ def load_audit_config(ctx) -> tuple[dict | None, str | None]:
             entities.append({"name": item["name"], "severity": severity if severity in ("LOW", "MEDIUM", "HIGH") else "MEDIUM"})
     if not sinks or not entities:
         return None, f"{CONFIG_NAME}: `audit` needs a non-empty `sinks` list and `entities` list"
-    return {"sinks": sinks[:50], "entities": entities[:100]}, None
+    destructive = str(block.get("destructive", "")).lower()
+    if destructive not in ("", "any", "configured"):
+        return None, f"{CONFIG_NAME}: `audit.destructive` must be \"any\" or \"configured\""
+    return {"sinks": sinks[:50], "entities": entities[:100], "destructive": destructive or "configured"}, None
 
 
 _MUTATING_VERBS = re.compile(r"\.\s*(?:save|saveAll|saveAndFlush|persist|merge|delete\w*|remove\w*|update\w*|insert\w*|"
@@ -206,10 +209,40 @@ def _sink_hit(body: str, sinks: list[str], variables: dict[str, str]) -> bool:
     return False
 
 
-def audit_coverage(files: list[tuple[str, str, str]], config: dict) -> tuple[list[dict], int]:
-    """(findings, handlers_checked) over [(rel, clean, masked)] Java/Kotlin sources."""
+_HARD_DELETE = re.compile(r"\.\s*(?:deleteById|deleteAllById|deleteAll\w*|deleteBy\w+|delete|remove|removeById|purge\w*)\s*\(|"
+                          r"(?i:\bdelete\s+from\b)")
+_SOFT_DELETE = re.compile(r"(?i)@SQLDelete|@SoftDelete|@Where\s*\(\s*clause\s*=\s*\"[^\"]*delet|deleted_?at|"
+                          r"\bis_?deleted\b|\barchived\b|\bdeletedFlag\b")
+_CASCADE = re.compile(r"CascadeType\s*\.\s*(?:REMOVE|ALL)\b|orphanRemoval\s*=\s*true|\bcascade\s*=\s*\{?[^)]*REMOVE")
+_REPO_SUFFIX = r"(?:Repository|Repo|Service|Dao|Store|Manager|Mapper)"
+_LEVELS = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
+
+
+def _snake(name: str) -> str:
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
+
+
+def _bump(severity: str) -> str:
+    return _LEVELS[min(_LEVELS.index(severity) + 1, _LEVELS.index("HIGH"))] if severity in _LEVELS else severity
+
+
+def audit_coverage(files: list[tuple[str, str, str]], config: dict,
+                   all_files: list[tuple[str, str, str]] | None = None,
+                   sql_text: str = "") -> tuple[list[dict], int]:
+    """(findings, handlers_checked) over [(rel, clean, masked)] Java/Kotlin sources.
+
+    `all_files` is the whole tree (entity classes may sit outside the analysis scope); `sql_text` is
+    the lower-cased text of the repo's `.sql` files, searched for `ON DELETE CASCADE`.
+    """
     sinks = config["sinks"]
     index = {}
+    entity_text: dict[str, str] = {}
+    for rel, clean, masked in (all_files or files):
+        for m in re.finditer(r"\b(?:class|object)\s+(\w+)", masked):
+            span = _class_span(masked, m[1])
+            if span:   # include the annotations above the class (`@SQLDelete`, `@SoftDelete`)
+                lead = max(masked.rfind(c, 0, m.start()) for c in ";{}") + 1
+                entity_text.setdefault(m[1], clean[lead:span[1]])
     for rel, clean, masked in files:
         for m in re.finditer(r"\b(?:class|object)\s+(\w+)", masked):
             span = _class_span(masked, m[1])
@@ -253,25 +286,54 @@ def audit_coverage(files: list[tuple[str, str, str]], config: dict) -> tuple[lis
                 name = re.escape(entity["name"])
                 direct = re.search(r"\b" + name + r"\b", signature + body) and _MUTATING_VERBS.search(body)
                 collaborator = any(
-                    re.fullmatch(name + r"(?:Repository|Repo|Service|Dao|Store|Manager|Mapper)", typ)
+                    re.fullmatch(name + _REPO_SUFFIX, typ)
                     and re.search(r"(?<![\w.])" + re.escape(var) + r"\s*\.\s*\w+\s*\(", body)
                     and (_MUTATING_VERBS.search(body) or not _READ_ONLY.search(body))
                     for var, typ in variables.items())
                 if direct or collaborator:
-                    touched = entity
+                    touched = dict(entity)
                     break
+            hard = bool(_HARD_DELETE.search(body))
+            if not touched and hard and config.get("destructive") == "any":
+                # `destructive: any`: a delete on ANY entity is in scope; name it from the repository type.
+                for var, typ in variables.items():
+                    m = re.fullmatch(r"([A-Z]\w*?)" + _REPO_SUFFIX, typ)
+                    if m and re.search(r"(?<![\w.])" + re.escape(var) + r"\s*\.\s*(?:delete|remove|purge)\w*\s*\(", body):
+                        touched = {"name": m[1], "severity": "MEDIUM"}
+                        break
+                if not touched:
+                    typed = re.search(r"@PathVariable[^)]*\)?\s*[\w<>]+\s+\w+|\b([A-Z]\w+)\s+\w+\s*\)", signature)
+                    touched = {"name": (typed[1] if typed and typed[1] else handler["class"] or "entity"), "severity": "MEDIUM"}
             if not touched:
                 continue
             if _sink_hit(handler["annotations"], sinks, variables) or reaches(body, variables, own or (rel, clean, masked, (0, 0)), 2):
                 continue
-            rows.append({
-                "kind": "mutation-without-audit", "attack_class": "missing-audit-log",
-                "severity": touched["severity"], "confidence": "MEDIUM", "file": rel, "line": handler["line"],
-                "detail": f"Mutating route {'/'.join(handler['methods'])} {(handler['paths'] or ['?'])[0]} "
-                          f"(`{handler['name']}`) changes `{touched['name']}` and never reaches a configured audit "
-                          f"sink ({', '.join(sinks[:3])}) within two calls. After an incident no one can tell who "
-                          "changed it (CWE-778). Record the actor, the action and the target id on every mutation.",
-                "entity": touched["name"]})
+            etext = entity_text.get(touched["name"], "")
+            soft = bool(_SOFT_DELETE.search(etext))
+            hard_delete = hard and not soft
+            cascades = bool(_CASCADE.search(etext)) or bool(
+                sql_text and re.search(r"references\s+\w*" + re.escape(_snake(touched["name"])) + r"\w*[^;]{0,200}on\s+delete\s+cascade", sql_text))
+            severity = touched["severity"]
+            if hard_delete:
+                severity = max(severity, "MEDIUM", key=_LEVELS.index)   # the least recoverable mutation: never LOW
+                if cascades:
+                    severity = _bump(severity)
+            verb = "/".join(handler["methods"])
+            where = f"{verb} {(handler['paths'] or ['?'])[0]} (`{handler['name']}`)"
+            if hard_delete:
+                detail = (f"Hard delete on `{touched['name']}` {'cascades to child rows and ' if cascades else ''}writes no audit "
+                          f"record: {where} never reaches a configured audit sink ({', '.join(sinks[:3])}) within two calls. "
+                          + ("One unaudited call destroys data that no log can rebuild. " if cascades else "")
+                          + ("" if soft else "No soft-delete path was found (`deleted_at`, `@SQLDelete`, an archived flag). ")
+                          + "Record who deleted what, or switch to soft delete with a retention job (CWE-778/CWE-285). "
+                            "If authorization checks only tenant membership, any member can do this.")
+            else:
+                detail = (f"Mutating route {where} changes `{touched['name']}` and never reaches a configured audit sink "
+                          f"({', '.join(sinks[:3])}) within two calls. After an incident no one can tell who changed it "
+                          "(CWE-778). Record the actor, the action and the target id on every mutation.")
+            rows.append({"kind": "mutation-without-audit", "attack_class": "missing-audit-log",
+                         "severity": severity, "confidence": "MEDIUM", "file": rel, "line": handler["line"],
+                         "detail": detail, "entity": touched["name"], "hard_delete": hard_delete, "cascades": cascades})
     return rows, checked
 
 

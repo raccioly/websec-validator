@@ -76,10 +76,12 @@ def run(ctx, facts: dict) -> dict:
             audit = {"configured": False, "note": f"audit rule not configured: {problem}"}
         elif config:
             jvm = [(rel, clean, masked) for rel, clean, masked, suffix in scoped if suffix in code.JVM]
-            rows, checked = web.audit_coverage(jvm, config)
+            everyone = [(rel, clean, masked) for rel, clean, masked, suffix in everything if suffix in code.JVM]
+            sql_text = "\n".join(ctx.text(path).lower()[:400_000] for path in ctx.glob("**/*.sql", limit=300))[:2_000_000]
+            rows, checked = web.audit_coverage(jvm, config, everyone, sql_text)
             findings += rows
             audit = {"configured": True, "sinks": config["sinks"], "entities": [e["name"] for e in config["entities"]],
-                     "handlers_checked": checked, "languages": ["java", "kotlin"],
+                     "handlers_checked": checked, "languages": ["java", "kotlin"], "destructive": config["destructive"],
                      "note": "only Java and Kotlin Spring handlers are analyzed; other languages are not covered"}
     except Exception as exc:
         errors.append(f"audit_coverage: {type(exc).__name__}: {exc}")

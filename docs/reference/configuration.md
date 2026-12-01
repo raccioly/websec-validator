@@ -150,13 +150,21 @@ project knowledge. Today it holds one block, `audit`, for the unaudited-mutation
 
 ```json
 {"audit": {"sinks": ["AuditLog.record", "auditService.log"],
-           "entities": ["Integration", {"name": "Credential", "severity": "high"}]}}
+           "entities": ["Integration", {"name": "Credential", "severity": "high"}],
+           "destructive": "any"}}
 ```
 
 - `sinks`: audit calls. `Type.method` matches a call on a variable of that type or on the type name;
   a bare `method` matches any call to it; `@Annotation` matches a handler annotation.
 - `entities`: entity names. A string reports MEDIUM; an object may set `severity` to `low`, `medium`
   or `high`.
+- `destructive`: `"configured"` (default) or `"any"`. With `"any"`, a hard delete on any entity is in
+  scope, not only the listed ones; the entity is named from its repository type.
+- A hard delete (`deleteById`, `delete`, `deleteAll*`, `remove`, `DELETE FROM`) is never reported
+  below MEDIUM, and one level higher (HIGH) when the entity declares `CascadeType.REMOVE`/`ALL` or
+  `orphanRemoval`, or a `.sql` file has `ON DELETE CASCADE` on a table that references it. The
+  finding says when no soft-delete path (`deleted_at`, `@SQLDelete`, an archived flag) exists; an
+  entity with one is reported as an ordinary mutation.
 - websec reads Java and Kotlin Spring handlers (POST, PUT, PATCH, DELETE) and follows calls two hops.
   It reports a handler that changes a listed entity and reaches no listed sink.
 - Without the block the rule is silent. `coverage.json` records
