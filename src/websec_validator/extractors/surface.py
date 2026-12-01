@@ -599,7 +599,10 @@ class SurfaceExtractor(Extractor):
         sql_analysis["work"] = {"steps": sql_budget.steps, "source_bytes": sql_budget.source_bytes}
         assigned_analysis['work'] = dict(assigned_budget, python_steps=command_budget.steps,
                                          python_source_bytes=command_budget.source_bytes)
+        from . import hygiene
+        hygiene_facts = hygiene.run(ctx, facts)
         return {
+            "hygiene": hygiene_facts,   # #261-#268 source-hygiene leads; routed by findings.build_ledger
             **({"error": "Source-flow candidate analysis incomplete; see sql_flow/assigned_flow errors"}
                if sql_analysis["errors"] or assigned_analysis['errors'] else {}),
             "sql_flow": sql_analysis,

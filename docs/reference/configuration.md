@@ -4,13 +4,15 @@ This page lists every place websec reads configuration from: files in your repos
 input files, local caches, and environment variables. For each surface, the page gives the
 location, the precedence, an example, and what happens when the input is missing or malformed.
 
-websec has no global config file. Three things set its behavior for each run: the
-[CLI options](cli.md), the repository's `.websec-ignore`, and the few environment variables listed
-under [Environment variables](cli.md#environment-variables).
+websec has no global config file. Four things set its behavior for each run: the
+[CLI options](cli.md), the repository's `.websec-ignore`, the optional `.websec.json` rule
+configuration, and the few environment variables listed under
+[Environment variables](cli.md#environment-variables).
 
 | Surface | Where | Read by | Bad input means |
 |---|---|---|---|
 | [`.websec-ignore`](#websec-ignore) | `<target>/.websec-ignore` | `run`, `gate`, agent hook, `emit-context`, `dynamic`, MCP | Unreadable file: run incomplete. Bad lines: visible, never silently honoured. |
+| [`.websec.json`](#websecjson) | `<target>/.websec.json` | `run`, `gate`, MCP | Missing file or block: the rule is silent and `coverage.json` says so. Invalid block: reported, the rule does not run. |
 | [`dynamic-config.json`](#dynamic-configjson) | any path, via `dynamic --config` | `dynamic` | Missing or malformed file: exit 2. Failed login or controls: result `inconclusive`. |
 | [Graphify graph](#graphify-graph-input) | `<target>/graphify-out/graph.json` or `run --graph` | `run`, MCP | Implicit: visible, non-blocking gap. Explicit: run incomplete. |
 | [SARIF imports](#sarif-imports) | `run --sarif` | `run` | Run incomplete. |
@@ -140,6 +142,34 @@ document. Path and category patterns have no reason field, so the export omits t
 omission on stderr.
 
 Triage workflow: [triage-and-suppression.md](../guides/triage-and-suppression.md).
+
+## `.websec.json`
+
+An optional file in the target root, capped at 64 KiB. It configures rules that cannot work without
+project knowledge. Today it holds one block, `audit`, for the unaudited-mutation check.
+
+```json
+{"audit": {"sinks": ["AuditLog.record", "auditService.log"],
+           "entities": ["Integration", {"name": "Credential", "severity": "high"}],
+           "destructive": "any"}}
+```
+
+- `sinks`: audit calls. `Type.method` matches a call on a variable of that type or on the type name;
+  a bare `method` matches any call to it; `@Annotation` matches a handler annotation.
+- `entities`: entity names. A string reports MEDIUM; an object may set `severity` to `low`, `medium`
+  or `high`.
+- `destructive`: `"configured"` (default) or `"any"`. With `"any"`, a hard delete on any entity is in
+  scope, not only the listed ones; the entity is named from its repository type.
+- A hard delete (`deleteById`, `delete`, `deleteAll*`, `remove`, `DELETE FROM`) is never reported
+  below MEDIUM, and one level higher (HIGH) when the entity declares `CascadeType.REMOVE`/`ALL` or
+  `orphanRemoval`, or a `.sql` file has `ON DELETE CASCADE` on a table that references it. The
+  finding says when no soft-delete path (`deleted_at`, `@SQLDelete`, an archived flag) exists; an
+  entity with one is reported as an ordinary mutation.
+- websec reads Java and Kotlin Spring handlers (POST, PUT, PATCH, DELETE) and follows calls two hops.
+  It reports a handler that changes a listed entity and reaches no listed sink.
+- Without the block the rule is silent. `coverage.json` records
+  `optional_rules.audit` with `configured: false` and the note "audit rule not configured". An empty
+  or malformed block gives the same result plus the reason.
 
 ## `dynamic-config.json`
 
