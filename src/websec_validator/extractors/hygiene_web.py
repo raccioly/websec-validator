@@ -50,20 +50,32 @@ _SERVER_FILE = re.compile(r"(?:^|/)api/|(?:^|/)route\.[tj]sx?$|(?:^|/)(?:server|
 _TEMPLATE = re.compile(r"\.(?:html?|jinja2?|j2|ejs|hbs|erb|twig|njk)$")
 
 
-def analytics_url_leak(sources: list[tuple[str, str]]) -> list[dict]:
-    """`sources`: [(rel, comment-free text)] over the whole non-test tree."""
+_BROWSER_SUFFIX = (".js", ".jsx", ".ts", ".tsx", ".vue", ".svelte", ".html", ".htm")
+
+
+def analytics_url_leak(sources: list[tuple[str, str]], app_root=lambda rel: "") -> list[dict]:
+    """`sources`: [(rel, comment-free text)] over the whole non-test tree.
+
+    `app_root(rel)` is the directory of the web app a file belongs to; a token route only leaks
+    through a tag loaded by the SAME app (a monorepo's CLI or extension is not a page view).
+    """
     ga_file = gtm_file = None
+    roots: set[str] = set()
     for rel, text in sources:
         if "gtag" not in text and "googletagmanager" not in text and "GoogleAnalytics" not in text \
                 and "react-ga" not in text and "GTM-" not in text and "vue-gtag" not in text and "ngx-google" not in text:
             continue
         if _GA4.search(text):
             ga_file = ga_file or rel
+            roots.add(app_root(rel))
         elif _GTM.search(text):
             gtm_file = gtm_file or rel
+            roots.add(app_root(rel))
     analytics = ga_file or gtm_file
     if not analytics:
         return []
+    sources = [(rel, text) for rel, text in sources
+               if any(root == "" or rel == root or rel.startswith(root.rstrip("/") + "/") for root in roots)]
     if any(_PAGE_VIEWS_OFF.search(text) or _URL_REWRITE.search(text) for _rel, text in sources
            if "gtag" in text or "ReactGA" in text or "react-ga" in text or "page_location" in text):
         return []   # automatic page views are off, or the URL is rewritten before it is sent
@@ -82,7 +94,7 @@ def analytics_url_leak(sources: list[tuple[str, str]]) -> list[dict]:
             if server and not template_ga:
                 continue
             evidence.append((m.start(), f"route `{path[:80]}`", "path"))
-        if not server:
+        if not server and rel.lower().endswith(_BROWSER_SUFFIX):
             for m in _QUERY_READ.finditer(text):
                 name = next((g for g in m.groups() if g), "")
                 if name == "code" and not (_OAUTH_CONTEXT.search(rel) or _OAUTH_CONTEXT.search(text)):

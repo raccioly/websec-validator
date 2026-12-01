@@ -21,7 +21,7 @@ import posixpath
 import re
 
 from .base import is_doc_or_example, is_example_file, is_test_file
-from .jvm import balanced_end, mask_literals
+from .jvm import balanced_end, build_module, mask_literals, module_depends_on
 from .syntax import split_arguments, without_comments
 
 JVM = {".java", ".kt", ".kts"}
@@ -104,13 +104,14 @@ _MUTATORS = ("defaultHeader", "defaultHeaders", "defaultRequest", "baseUrl", "re
 _CREDENTIALISH = re.compile(r"auth|token|secret|key|internal|password|bearer|credential|cookie", re.I)
 
 
-def singleton_builder_bean(sources: list[tuple[str, str, str]]) -> str | None:
-    """First repo file declaring a singleton `RestClient.Builder` / `WebClient.Builder` bean.
+def singleton_builder_beans(ctx, sources: list[tuple[str, str, str]]) -> dict[str, str]:
+    """{build module: file} for every singleton `RestClient.Builder` / `WebClient.Builder` bean.
 
     Spring Boot's auto-configured builders are prototype-scoped, so mutating an injected one is
     safe. The defect needs a singleton that every consumer shares: a `@Bean` method returning the
     builder type without `@Scope("prototype")`.
     """
+    found: dict[str, str] = {}
     for rel, clean, masked in sources:
         for bean in _BEAN.finditer(masked):
             body = masked.find("{", bean.end())
@@ -122,11 +123,20 @@ def singleton_builder_bean(sources: list[tuple[str, str, str]]) -> str | None:
             if re.search(_BUILDER + r"\s+\w+\s*\(", segment) or re.search(r"\)\s*:\s*" + _BUILDER, segment):
                 lead = max(masked.rfind(c, 0, bean.start()) for c in ";{}") + 1   # annotations above @Bean
                 if not _SCOPE_PROTO.search(clean[lead:end]):
-                    return rel
-    return None
+                    found.setdefault(build_module(ctx, rel), rel)
+    return found
+
+
+def _module_singleton(ctx, rel: str, beans: dict[str, str]) -> str | None:
+    """The bean file that governs `rel`: its own build module's, or one it depends on (one hop)."""
+    module = build_module(ctx, rel)
+    if module in beans:
+        return beans[module]
+    return next((bean for other, bean in beans.items() if module_depends_on(ctx, module, other)), None)
 
 
 def shared_builder_mutation(rel: str, clean: str, masked: str, singleton: str | None) -> list[dict]:
+    """`singleton`: the bean file that governs this module (see `_module_singleton`)."""
     if not singleton:
         return []
     names = set(_BUILDER_JAVA.findall(masked)) | set(_BUILDER_KOTLIN.findall(masked))
@@ -247,8 +257,12 @@ def allowlist_bypass(rel: str, clean: str, masked: str, suffix: str) -> list[dic
 _TENANT_WORDS = r"(?:tenant|org|organization|workspace|client|company|account|group|team)"
 _TENANT_VAR = re.compile(r"\b(\w*" + _TENANT_WORDS + r"(?:Id|_id|ID))\b")
 _TENANT_COLUMN = re.compile(r"(?i)\b\w*" + _TENANT_WORDS + r"_?id\b")
-_PREDICATE_CALL = re.compile(r"\.\s*(?:equal|eq|where|andWhere|and|is|in|add|filter|exclude|addCriteria|setParameter)\s*\(|"
-                             r"Criteria|Predicate|Specification|Q\s*\(")
+_PREDICATE_CALL = re.compile(r"\.\s*(?:equal|eq|where|andWhere|and|is|in|filter|exclude|addCriteria)\s*\(|"
+                             r"Criteria|Predicate|Specification|\bQ\s*\(")
+_SQL_PREDICATE = re.compile(
+    r"(?i)(?:\b(?:and|where|or)\b[^\"'`]*\b\w*" + _TENANT_WORDS + r"_?id\b\s*(?:=|<>|!=|\bin\b|\blike\b)"
+    r"|\b\w*" + _TENANT_WORDS + r"_?id\b\s*(?:=|<>|!=)\s*(?:\?|:\w+|\$\d+|@\w+|#\{)|"
+    r"#\w*" + _TENANT_WORDS + r"_?id\s*=\s*:)")   # `clientId=` in a URL builder is not a predicate
 
 
 def _presence_test(cond: str, var: str) -> bool:
@@ -265,6 +279,12 @@ def _presence_test(cond: str, var: str) -> bool:
         r"!\s*(?:StringUtils|Strings)\s*\.\s*(?:isBlank|isEmpty)\s*\(\s*" + v + r"\s*\)",
     )
     return any(re.fullmatch(p, c) for p in patterns)
+
+
+def _col_of(literal: str, var: str) -> bool:
+    """Does this SQL literal filter the column spelled like `var` (camel or snake case)?"""
+    snake = re.sub(r"(?<=[a-z])(?=[A-Z])", "_", var).lower()
+    return snake in literal.lower() or var.lower() in literal.lower()
 
 
 def _guarded_before(prefix: str, var: str) -> bool:
@@ -297,19 +317,24 @@ def optional_tenant_filter(rel: str, clean: str, masked: str, suffix: str) -> li
         block_open = close + brace.end() - 1
         block_end = balanced_end(masked, block_open)
         block = clean[block_open:block_end]
-        has_column = any(_TENANT_COLUMN.search(lit) for lit in re.findall(r"\"([^\"\n]*)\"|'([^'\n]*)'|`([^`]*)`", block)
-                         for lit in lit if lit) or "Criteria" in block or "Predicate" in block
+        has_column = any(_SQL_PREDICATE.search(lit) for lit in re.findall(r"\"([^\"\n]*)\"|'([^'\n]*)'|`([^`]*)`", block)
+                         for lit in lit if lit)
         if not (re.search(r"\b" + re.escape(var) + r"\b", block) and (has_column or _PREDICATE_CALL.search(block))):
             continue
         if re.search(r"\b(?:throw|return|raise)\b", block):
             continue
-        if re.match(r"\s*else\b", masked[block_end:block_end + 40]):
+        if re.match(r"\s*else\b", masked[block_end:block_end + 600]):
             continue   # an else branch decides the missing case: not an optional filter
         scope = next(((n, o, e) for n, o, e in scopes if o < cond_match.start() < e), None)
         prefix = clean[scope[1]:cond_match.start()] if scope else clean[max(0, cond_match.start() - 1500):cond_match.start()]
         if _guarded_before(prefix, var):
             continue
         outside = (clean[scope[1]:block_open] + clean[block_end:scope[2]]) if scope else ""
+        if scope and any(_SQL_PREDICATE.search(lit) and not re.search(re.escape(var), lit, re.I)
+                         and not _col_of(lit, var)
+                         for lit in re.findall(r"\"([^\"\n]*)\"|'([^'\n]*)'|`([^`]*)`", outside)
+                         for lit in lit if lit):
+            continue   # another tenant key is applied unconditionally: this one only narrows within it
         if scope and re.search(r"(?:" + _PREDICATE_CALL.pattern + r")[^;]{0,120}\b" + re.escape(var) + r"\b|"
                                + r"(?i:\b\w*" + _TENANT_WORDS + r"_?id\b\s*=\s*\?)", outside[len(cond) + 8:]):
             continue   # the same method applies the key unconditionally elsewhere
@@ -346,7 +371,7 @@ def _optional_tenant_filter_python(rel: str, clean: str) -> list[dict]:
             j += 1
         block = "\n".join(lines[i + 1:j])
         if not (re.search(r"\b" + re.escape(var) + r"\b", block) and re.search(
-                r"\.\s*(?:filter|where|exclude|query|find|add)\s*\(|\bQ\s*\(|\[", block)):
+                r"\.\s*(?:filter|where|exclude|query|find)\s*\(|\bQ\s*\(|(?i:\bwhere\b)", block)):
             continue
         if re.search(r"\b(?:raise|return)\b", block):
             continue
@@ -440,6 +465,7 @@ _PLACEHOLDER = re.compile(r"\\?\$\{\s*([A-Za-z0-9_.\-]+)\s*:([^${}\n]*)\}")
 _SECRETISH = re.compile(r"(?i)secret|token|password|passwd|api[-_.]?key|signing|private[-_.]?key|credential|"
                         r"encryption[-_.]?key|hmac")
 _SIGNING = re.compile(r"(?i)secret|signing|jwt|token|private[-_.]?key|hmac|encryption")
+_NAME_WORDS = {"pull", "ref", "reference", "namespace", "mount", "volume", "manager", "store", "vault"}
 _BENIGN_LAST = {"url", "uri", "ttl", "expiry", "expiration", "expires", "timeout", "header", "headers", "name", "prefix",
                 "suffix", "type", "path", "file", "enabled", "length", "size", "validity", "seconds", "minutes", "hours",
                 "days", "endpoint", "issuer", "audience", "algorithm", "alg", "location", "param", "parameter", "field",
@@ -461,7 +487,13 @@ def secret_placeholder_defaults(rel: str, clean: str, comment_prefix: str | None
         if not default or default.startswith("$"):
             continue
         words = [w for w in re.split(r"[-_.]", re.sub(r"(?<=[a-z])(?=[A-Z])", "-", name).lower()) if w]
-        if not words or not _SECRETISH.search(name) or words[-1] in _BENIGN_LAST:
+        if not words or not _SECRETISH.search(name) or words[-1] in _BENIGN_LAST or _NAME_WORDS & set(words):
+            continue   # `image-pull-secret` names a Kubernetes secret; it is not the secret value
+        before = clean[m.start() - 1:m.start()] if m.start() else ""
+        after = clean[m.end():m.end() + 1]
+        if before not in ('"', ":", "'", "=", " ", "}", "") or (before in ('"', "'") and after not in ('"', "'", "}", "")):
+            continue   # a placeholder inside a longer string is another template's syntax, not Spring's
+        if before == " " and after not in ("", "\n", "\r", " ", "#"):
             continue
         if re.fullmatch(r"(?i)true|false|null|none|\d+(?:\.\d+)?|[a-z]+://\S*", default):
             continue
@@ -576,12 +608,12 @@ def stored_url_fetch(rel: str, clean: str, masked: str, suffix: str, writes: dic
 def scan(ctx, scoped, everything, config_files) -> list[dict]:
     """Run every source-hygiene detector. `scoped`/`everything` are [(rel, clean, masked, suffix)]."""
     rows: list[dict] = []
-    singleton = singleton_builder_bean([(rel, clean, masked) for rel, clean, masked, _s in everything
-                                        if _s in JVM])
+    beans = singleton_builder_beans(ctx, [(rel, clean, masked) for rel, clean, masked, _s in everything
+                                          if _s in JVM])
     writes = write_route_index([(rel, clean, masked) for rel, clean, masked, _s in everything])
     for rel, clean, masked, suffix in scoped:
         if suffix in JVM:
-            rows += shared_builder_mutation(rel, clean, masked, singleton)
+            rows += shared_builder_mutation(rel, clean, masked, _module_singleton(ctx, rel, beans) if beans else None)
             rows += fail_open_token_filter(rel, clean, masked)
             rows += secret_placeholder_defaults(rel, clean, None)
         if suffix in BRACE or suffix in PYTHON:

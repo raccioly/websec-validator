@@ -98,6 +98,52 @@ class OptionalTenantFilterTests(TempRepo):
 ''')
         self.assertEqual(len(self.hits()), 1)
 
+    def test_else_after_a_comment_still_counts(self):
+        self.write("src/dlp.ts", """export function f(groupId?: string, groupIds?: string[]) {
+  const f: string[] = [];
+  if (groupId) {
+    f.push('#groupId = :groupId');
+  }
+  // multiple groups for managers
+  else if (groupIds && groupIds.length > 0) { f.push('#groupId IN (:g)'); }
+  return f;
+}
+""")
+        self.assertEqual(self.hits(), [])
+
+    def test_url_query_builder_is_not_a_predicate(self):
+        self.write("src/main/java/com/acme/demo/Client.java", """package com.acme.demo;
+class Client {
+    String q(String clientId) {
+        StringBuilder q = new StringBuilder("/api/kit");
+        if (clientId != null) { q.append("?clientId=").append(clientId); }
+        return q.toString();
+    }
+}
+""")
+        self.assertEqual(self.hits(), [])
+
+    def test_optional_narrowing_inside_a_mandatory_tenant_is_clean(self):
+        self.write("src/main/java/com/acme/demo/Store.java", """package com.acme.demo;
+class Store {
+    String list(String tenant, String clientId) {
+        StringBuilder w = new StringBuilder("tenant_id = :t");
+        if (clientId != null) { w.append(" AND client_id = :c"); }
+        return w.toString();
+    }
+}
+""")
+        self.assertEqual(self.hits(), [])
+
+    def test_python_header_is_not_a_filter(self):
+        self.write("app/gw.py", """def headers(tenant_id=None):
+    h = {}
+    if tenant_id:
+        h["X-Tenant-Id"] = tenant_id
+    return h
+""")
+        self.assertEqual(self.hits(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

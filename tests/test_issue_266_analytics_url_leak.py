@@ -66,6 +66,16 @@ class AnalyticsUrlLeakTests(TempRepo):
         self.write("server/api/verify.ts", "router.get('/api/verify/:token', handler);\nconst t = req.query.token;\n")
         self.assertEqual(self.hits(), [])
 
+    def test_a_cli_in_another_app_is_not_a_page_view(self):
+        self.write("web/package.json", "{}")
+        self.write("web/index.html", GA % "")
+        self.write("cli/package.json", "{}")
+        self.write("cli/src/auth.js", "const code = new URL(u).searchParams.get('code'); // oauth\n")
+        self.write("cli/src/reset.ts", "const t = new URLSearchParams(location.search).get('token');\n")
+        self.assertEqual(self.hits(), [])
+        self.write("web/src/Reset.tsx", "const t = new URLSearchParams(location.search).get('token');\n")
+        self.assertEqual(len(self.hits()), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

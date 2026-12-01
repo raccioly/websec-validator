@@ -83,6 +83,15 @@ class Local { void f() { RestClient.Builder b = RestClient.builder(); b.defaultH
 ''')
         self.assertEqual(self.hits(), [])
 
+    def test_a_singleton_in_another_module_does_not_govern_this_one(self):
+        self.write("svc-a/pom.xml", "<project><artifactId>svc-a</artifactId></project>")
+        self.write("svc-b/pom.xml", "<project><artifactId>svc-b</artifactId></project>")
+        self.write("svc-a/src/main/java/com/acme/demo/HttpConfig.java", CONFIG)
+        self.write("svc-b/src/main/java/com/acme/demo/InternalClient.java", INTERNAL % "builder")
+        self.assertEqual(self.hits(), [])
+        self.write("svc-b/src/main/java/com/acme/demo/HttpConfig.java", CONFIG)
+        self.assertTrue(self.hits())
+
 
 if __name__ == "__main__":
     unittest.main()

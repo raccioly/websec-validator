@@ -6,6 +6,8 @@ analytics tag, an audit-sink class) and the analysis scope for where a finding m
 """
 from __future__ import annotations
 
+import posixpath
+
 from . import hygiene_code as code
 from . import hygiene_web as web
 from .base import is_test_file
@@ -13,6 +15,16 @@ from .base import is_test_file
 _SUFFIXES = tuple(sorted(code.BRACE | code.PYTHON | {".html", ".htm", ".vue", ".svelte", ".jinja", ".jinja2", ".j2"}))
 _CONFIG_GLOBS = ("**/application*.yml", "**/application*.yaml", "**/application*.properties",
                  "**/bootstrap*.yml", "**/bootstrap*.yaml", "**/bootstrap*.properties")
+
+
+def _app_root(ctx, rel: str) -> str:
+    """Nearest directory (repo-relative, "" for the root) holding a package.json or pyproject."""
+    directory = posixpath.dirname(rel.replace("\\", "/"))
+    while directory:
+        if any((ctx.root / directory / name).is_file() for name in ("package.json", "pyproject.toml")):
+            return directory
+        directory = posixpath.dirname(directory)
+    return ""
 
 
 def run(ctx, facts: dict) -> dict:
@@ -51,7 +63,7 @@ def run(ctx, facts: dict) -> dict:
     except Exception as exc:  # one detector family must never sink the surface extractor
         errors.append(f"hygiene_code: {type(exc).__name__}: {exc}")
     try:
-        leaks = web.analytics_url_leak(plain)
+        leaks = web.analytics_url_leak(plain, lambda rel: _app_root(ctx, rel))
         findings += [row for row in leaks if ctx.scope is None or row["file"] in ctx.scope]
     except Exception as exc:
         errors.append(f"analytics_url_leak: {type(exc).__name__}: {exc}")

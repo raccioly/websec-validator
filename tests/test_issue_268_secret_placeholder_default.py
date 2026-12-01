@@ -64,6 +64,23 @@ class SecretPlaceholderDefaultTests(TempRepo):
         self.write("src/test/java/com/acme/demo/TokenConfigTest.java", JAVA)
         self.assertEqual(self.hits(), [])
 
+    def test_secret_names_and_embedded_templates_are_not_secrets(self):
+        self.write("src/main/java/com/acme/demo/Names.java", """package com.acme.demo;
+class Names {
+    @Value("${acme.image-pull-secret:ghcr-pull-secret}") private String pull;
+    static final String H = "{\\"Authorization\\":\\"Bearer ${sftoken:salesforce_crm}\\"}";
+}
+""")
+        self.assertEqual(self.hits(), [])
+
+    def test_nested_placeholder_default_is_reported(self):
+        self.write("src/main/java/com/acme/demo/Nested.java", """package com.acme.demo;
+class Nested {
+    Nested(@Value("${acme.clm.token:${acme.internal.token:dev-internal}}") String token) {}
+}
+""")
+        self.assertEqual(len(self.hits()), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
