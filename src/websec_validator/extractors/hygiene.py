@@ -7,8 +7,11 @@ analytics tag, an audit-sink class) and the analysis scope for where a finding m
 from __future__ import annotations
 
 import posixpath
+import re
 
 from . import hygiene_code as code
+from . import hygiene_k8s as k8s
+from . import hygiene_policy as policy
 from . import hygiene_web as web
 from .base import is_test_file
 
@@ -58,6 +61,24 @@ def run(ctx, facts: dict) -> dict:
             if text and len(text) <= code.MAX_FILE_CHARS:
                 config_files.append((rel, text))
     findings: list[dict] = []
+    manifests: list[tuple[str, str]] = []
+    for pattern in ("**/*.yaml", "**/*.yml"):
+        for path in ctx.glob(pattern, limit=3000):
+            rel = ctx.rel(path)
+            if (not fixtures and is_test_file(rel)) or (ctx.scope is not None and rel not in ctx.scope):
+                continue
+            text = ctx.text(path)
+            if text and len(text) <= code.MAX_FILE_CHARS and re.search(r"(?m)^kind:\s*\w+", text) and "apiVersion" in text:
+                manifests.append((rel, text))
+    k8s_present = any(re.search(r"(?m)^kind:\s*(?:Deployment|StatefulSet|DaemonSet|Ingress|NetworkPolicy)\b", t) for _r, t in manifests)
+    try:
+        findings += k8s.scan(manifests)
+    except Exception as exc:
+        errors.append(f"k8s: {type(exc).__name__}: {exc}")
+    try:
+        findings += policy.scan(ctx, scoped, everything, config_files, facts, k8s_present)
+    except Exception as exc:
+        errors.append(f"hygiene_policy: {type(exc).__name__}: {exc}")
     try:
         findings += code.scan(ctx, scoped, everything, config_files)
     except Exception as exc:  # one detector family must never sink the surface extractor

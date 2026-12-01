@@ -32,6 +32,21 @@ STANDARDS = {
     "unsafe-auth-decoder": (["CWE-347 Improper Verification of Cryptographic Signature",
                              "CWE-345 Insufficient Verification of Data Authenticity"],
                             "ASVS V3.5.2", ["API2:2023 Broken Authentication"]),
+    "forwarded-header-trust": (["CWE-290 Authentication Bypass by Spoofing", "CWE-863 Incorrect Authorization",
+                                "CWE-348 Use of Less Trusted Source"], "ASVS V4.1", ["API5:2023 Broken Function Level Authorization"]),
+    "authz-allowlist-wildcard": (["CWE-863 Incorrect Authorization", "CWE-284 Improper Access Control"], "ASVS V4.1",
+                                 ["API1:2023 BOLA", "API5:2023 Broken Function Level Authorization"]),
+    "tenant-header-trust": (["CWE-639 Authorization Bypass (IDOR)", "CWE-807 Reliance on Untrusted Inputs in a Security Decision",
+                             "CWE-290 Authentication Bypass by Spoofing"], "ASVS V4.2.1", ["API1:2023 BOLA"]),
+    "agent-shell-environment": (["CWE-526 Cleartext Storage of Sensitive Information in an Environment Variable",
+                                 "CWE-78 OS Command Injection", "CWE-200 Information Exposure", "CWE-183 Permissive List of Allowed Inputs"],
+                                "ASVS V5.3.8", ["LLM06:2025 Excessive Agency", "LLM07:2023 Insecure Plugin Design"]),
+    "canonicalization-mismatch": (["CWE-180 Incorrect Behavior Order: Validate Before Canonicalize", "CWE-436 Interpretation Conflict",
+                                   "CWE-20 Improper Input Validation"], "ASVS V5.1", ["API8:2023 Misconfiguration"]),
+    "incomplete-deactivation": (["CWE-613 Insufficient Session Expiration", "CWE-285 Improper Authorization",
+                                 "CWE-672 Operation on a Resource after Expiration or Release"], "ASVS V3.3", ["API2:2023 Broken Authentication"]),
+    "network-segmentation": (["CWE-284 Improper Access Control", "CWE-923 Improper Restriction of Communication Channel to Intended Endpoints"],
+                             "ASVS V14.1", ["API8:2023 Misconfiguration"]),
     "shared-client-state": (["CWE-201 Insertion of Sensitive Information Into Sent Data", "CWE-522 Insufficiently Protected Credentials",
                              "CWE-668 Exposure of Resource to Wrong Sphere"], "ASVS V9.1", ["API8:2023 Misconfiguration"]),
     "analytics-url-leak": (["CWE-598 Use of GET Request Method With Sensitive Query Strings", "CWE-200 Information Exposure",
@@ -189,6 +204,23 @@ STANDARDS = {
 REMEDIATION = {
     "missing-auth": "Add an auth guard to the handler (e.g. requireAuth()/getServerSession()), or a "
                     "middleware matcher over /api/(.*) with an explicit public allowlist so it can't be forgotten.",
+    "forwarded-header-trust": "Strip `X-Forwarded-*` and `Forwarded` from client requests at the edge (or configure the "
+                              "forwarded-header filter with `removeOnly`), and run path checks on the final routed URI, not on "
+                              "a context-path-relative path.",
+    "authz-allowlist-wildcard": "Replace wildcard exemptions with exact method+path entries resolved per route, and add a test "
+                                "that enumerates the registered routes and fails on any that is not classified.",
+    "tenant-header-trust": "Take the tenant only from the verified token claim; if a header must exist, reject the request "
+                           "when it differs from the claim.",
+    "agent-shell-environment": "Run model-chosen commands with an explicit minimal environment in a confined directory, without "
+                               "`sh -c`; parse arguments instead of filtering strings, and block `$`-expansion, backticks, pipes "
+                               "and `/proc` reads. Prefer a purpose-built tool over a general shell.",
+    "canonicalization-mismatch": "Parse the payload once, then run the security check on the parsed values the runtime will "
+                                 "use; sign the canonical form, never the raw text.",
+    "incomplete-deactivation": "In the same flow, disable the account at the identity provider and revoke sessions and refresh "
+                               "tokens, or check the local flag on every request.",
+    "network-segmentation": "Add a default-deny NetworkPolicy per namespace, allow only named peers and ports, give sandbox "
+                            "workloads an explicit egress policy, and exclude 169.254.0.0/16 and the cluster CIDRs from any "
+                            "internet egress block.",
     "shared-client-state": "Never mutate a shared HTTP client builder in place: call `builder.clone()` (or `mutate()`) "
                            "first, or declare the builder bean `@Scope(\"prototype\")`, so a header or base URL set for one "
                            "client cannot reach every other client built from the bean.",
@@ -1396,7 +1428,11 @@ def build_ledger(facts: dict, unified: dict | None, dynamic: dict | None = None,
     # unaudited mutations. Each carries its own severity, confidence, file and line. ----
     _hyg_category = {"ssrf": "attack-surface", "bola": "access-control", "fail-open-auth": "authn",
                      "insecure-secret-default": "authn", "shared-client-state": "attack-surface",
-                     "analytics-url-leak": "client-exposure", "missing-audit-log": "logging"}
+                     "analytics-url-leak": "client-exposure", "missing-audit-log": "logging",
+                     "forwarded-header-trust": "access-control", "authz-allowlist-wildcard": "access-control",
+                     "tenant-header-trust": "access-control", "agent-shell-environment": "llm-security",
+                     "canonicalization-mismatch": "attack-surface", "incomplete-deactivation": "authn",
+                     "network-segmentation": "iac"}
     for fnd in ((facts.get("surface", {}) or {}).get("hygiene", {}) or {}).get("findings", []):
         line = fnd.get("line")
         hygiene_finding = _f(f"{fnd.get('kind')}: {fnd.get('file')}",
