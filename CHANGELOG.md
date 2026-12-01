@@ -9,6 +9,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+Seven more source-policy detectors from the field reports. Like the first eight, they run inside the
+surface extractor (the extractor count stays 22) and each honors the negative named here.
+
+- **Gateway path check on a client-influenced path** (`forwarded-header-trust`). A gateway or web filter
+  that decides on `pathWithinApplication()` while `server.forward-headers-strategy` is `native` or
+  `framework` (or a forwarded-header bean without `removeOnly`) and nothing strips `X-Forwarded-*`.
+  Kubernetes manifests alone make it a MEDIUM, low-confidence lead (the platform default). (#270)
+- **Wildcard authorization exemptions** (`authz-allowlist-wildcard`). An interceptor or filter that passes
+  `/v1/me/**`-style patterns (collections, `startsWith` prefixes, `excludePathPatterns`) before its
+  authorization decision, cross-checked against the registered routes: HIGH when a mutating route or a
+  tenant-key parameter falls under the skip, MEDIUM for read-only routes. Public and static paths are
+  ignored. (#271)
+- **Tenant header read before the verified claim** (`tenant-header-trust`). `X-Tenant-*`, `X-Org-*`,
+  `X-Client-*`, `X-Account-*` read first, with a token claim for the same concept in the same method and no
+  comparison between them. Java, Kotlin, JS/TS and Python. (#272)
+- **Agent shell tool with the server environment** (`agent-shell-environment`). A model-chosen command run
+  through a shell in an agent tool with no explicit environment; names a first-word allowlist and a `$(`-only
+  blocklist. CRITICAL when cloud or database credential variables appear in the repo's configuration.
+  Argument lists without a shell are not reported. (#273)
+- **Regex check before parse** (`canonicalization-mismatch`), low confidence. A security-named method that
+  runs a regex over serialized text which the same method or its caller parses afterwards. HIGH when the
+  pattern looks like a credential reference. (#274)
+- **Local-only deactivation** (`incomplete-deactivation`). Deactivate/disable/suspend/offboard handlers that
+  set a flag on an account-like entity with no identity-provider call in the method or one hop away. HIGH
+  without a per-request check of the flag, MEDIUM with one. (#275)
+- **Kubernetes network segmentation** (`network-segmentation`). Namespace-wide allow-all ingress policies,
+  sandbox/executor workloads with no selecting Egress policy (HIGH; generic `runner`/`agent` names are LOW),
+  and `0.0.0.0/0` egress whose `except` list omits `169.254.0.0/16`. Text-level, Helm templates included. (#276)
+
 Eight source-hygiene detectors from the field reports. They run inside the surface extractor (the
 extractor count stays 22), report a file and line, and each honors the negative named below.
 
@@ -48,8 +77,8 @@ extractor count stays 22), report a file and line, and each honors the negative 
 
 ### Changed
 
-- The technical brief states 81 distinct CWEs (was 77); the three new classes cite CWE-201/668,
-  CWE-598 and CWE-778. PDF and manifest rebuilt.
+- The technical brief states 91 distinct CWEs (was 77); the ten new classes cite CWE-201/668/598/778
+  and the CWEs listed above. PDF and manifest rebuilt.
 
 ## [0.25.0] — 2026-11-27
 
