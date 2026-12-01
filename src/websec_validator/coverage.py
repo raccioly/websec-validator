@@ -205,6 +205,14 @@ def thin_languages(cov: dict) -> set:
     return seen - with_sinks - FIRST_CLASS
 
 
+def add_optional_rules(facts: dict) -> None:
+    """#265: configuration-driven rules say whether they ran, so silence is never read as a pass."""
+    hygiene = (facts.get("surface") or {}).get("hygiene") or {}
+    audit = hygiene.get("audit_rule")
+    if audit is not None:
+        facts["coverage"].setdefault("optional_rules", {})["audit"] = audit
+
+
 def add_source_flow(facts: dict, ignore_patterns: list | None = None) -> None:
     """#194: name the files whose bounded source-flow analysis stopped at a budget.
 

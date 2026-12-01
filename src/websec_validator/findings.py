@@ -32,6 +32,11 @@ STANDARDS = {
     "unsafe-auth-decoder": (["CWE-347 Improper Verification of Cryptographic Signature",
                              "CWE-345 Insufficient Verification of Data Authenticity"],
                             "ASVS V3.5.2", ["API2:2023 Broken Authentication"]),
+    "shared-client-state": (["CWE-201 Insertion of Sensitive Information Into Sent Data", "CWE-522 Insufficiently Protected Credentials",
+                             "CWE-668 Exposure of Resource to Wrong Sphere"], "ASVS V9.1", ["API8:2023 Misconfiguration"]),
+    "analytics-url-leak": (["CWE-598 Use of GET Request Method With Sensitive Query Strings", "CWE-200 Information Exposure",
+                            "CWE-359 Exposure of Private Personal Information"], "ASVS V3.1.1", ["API8:2023 Misconfiguration"]),
+    "missing-audit-log": (["CWE-778 Insufficient Logging"], "ASVS V7.2", ["API9:2023 Improper Inventory Management"]),
     "bola": (["CWE-639 Authorization Bypass (IDOR)"], "ASVS V4.2.1", ["API1:2023 BOLA"]),
     "ssrf": (["CWE-918 SSRF"], "ASVS V12.6", ["API7:2023 SSRF"]),
     "secret": (["CWE-798 Hard-coded Credentials"], "ASVS V2.10", ["API8:2023 Misconfiguration"]),
@@ -184,6 +189,14 @@ STANDARDS = {
 REMEDIATION = {
     "missing-auth": "Add an auth guard to the handler (e.g. requireAuth()/getServerSession()), or a "
                     "middleware matcher over /api/(.*) with an explicit public allowlist so it can't be forgotten.",
+    "shared-client-state": "Never mutate a shared HTTP client builder in place: call `builder.clone()` (or `mutate()`) "
+                           "first, or declare the builder bean `@Scope(\"prototype\")`, so a header or base URL set for one "
+                           "client cannot reach every other client built from the bean.",
+    "analytics-url-leak": "Stop sending credential-bearing URLs to analytics: set `send_page_view: false` for the route or "
+                          "override `page_location` with the path only (no query, no fragment), and move the secret out of the "
+                          "URL (POST body, cookie or a one-time code exchanged server-side).",
+    "missing-audit-log": "Record the actor, the action and the target id through the project's audit sink on every "
+                         "mutation of a security-relevant entity (integrations, outbound URLs, credentials, role grants).",
     "bola": "Enforce object ownership: verify the authenticated principal owns/can access the resource id (tenant scope).",
     "webhook-forgery": "Verify the provider's signature (HMAC over the RAW body, constant-time compare) before "
                        "processing, reject stale timestamps / replays, and fail closed when the signature header "
@@ -1377,6 +1390,24 @@ def build_ledger(facts: dict, unified: dict | None, dynamic: dict | None = None,
                       fnd.get("attack_class", "cookie-authz"),
                       fnd.get("severity", "MEDIUM"), "LOW", fnd.get("file", ""),
                       [{"layer": "recon", "detail": fnd.get("detail", "")}]))
+
+    # ---- 14b. Source-hygiene leads (#261-#268): shared client builders, stored-URL fetches, allowlist
+    # bypasses, optional tenant filters, fail-open token filters, secret defaults, analytics URL leaks,
+    # unaudited mutations. Each carries its own severity, confidence, file and line. ----
+    _hyg_category = {"ssrf": "attack-surface", "bola": "access-control", "fail-open-auth": "authn",
+                     "insecure-secret-default": "authn", "shared-client-state": "attack-surface",
+                     "analytics-url-leak": "client-exposure", "missing-audit-log": "logging"}
+    for fnd in ((facts.get("surface", {}) or {}).get("hygiene", {}) or {}).get("findings", []):
+        line = fnd.get("line")
+        hygiene_finding = _f(f"{fnd.get('kind')}: {fnd.get('file')}",
+                             _hyg_category.get(fnd.get("attack_class"), "attack-surface"),
+                             fnd.get("attack_class", "ssrf"), fnd.get("severity", "MEDIUM"),
+                             fnd.get("confidence", "MEDIUM"),
+                             f"{fnd.get('file', '')}:{line}" if line else fnd.get("file", ""),
+                             [{"layer": "recon", "detail": fnd.get("detail", "")}])
+        if line:
+            hygiene_finding.update(file=fnd.get("file", ""), line=line)
+        out.append(hygiene_finding)
 
     # ---- 15. Agent-config / MCP attack surface — the repo's OWN agent wiring (OWASP Agentic Top 10).
     # Read as untrusted data, never executed. Per-finding confidence (HIGH for the structural classes,

@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+Eight source-hygiene detectors from the field reports. They run inside the surface extractor (the
+extractor count stays 22), report a file and line, and each honors the negative named below.
+
+- **Shared HTTP client builder mutated in place** (`shared-client-state`). `defaultHeader`,
+  `baseUrl`, `defaultRequest` or a request interceptor called on an injected `RestClient.Builder` /
+  `WebClient.Builder` when a singleton builder bean exists. HIGH for a credential-looking header,
+  MEDIUM for `baseUrl`. Silent for `clone()`/`mutate()`, `@Scope("prototype")`, local builders and
+  repos with no singleton bean (Spring Boot's auto-configured builder is prototype-scoped).
+  `RestTemplateBuilder` is immutable and is not reported. (#261)
+- **Stored (second-order) SSRF** (`ssrf`). A URL read from a repository entity and fetched
+  server-side, with the stored credential escalating it to HIGH. Needs a route that writes the same
+  entity from a request body; an allowlist/validation call in the fetch path clears it. (#262)
+- **Allowlist checked on a different string** (`ssrf`). A host read from one URI, an outbound request
+  built by `resolve`, `urljoin`, `new URL(base, path)` or concatenation. Java, Kotlin, JS/TS, Python.
+  Clean when the resolved host is checked again or `//` paths are rejected. (#263)
+- **Optional tenant filter** (`bola`). `if (clientId != null) { ... AND client_id = ? }` with no `else`
+  and no earlier null guard, in Java, Kotlin, JS/TS and Python. CRITICAL when the key arrives as an
+  optional request parameter. (#264)
+- **Unaudited mutations** (`missing-audit-log`), configuration-driven. An `audit` block in
+  `.websec.json` names the sinks and entities; Spring handlers that mutate an entity and reach no sink
+  within two calls are reported. Without the block the rule is silent and `coverage.json`
+  `optional_rules.audit` says "audit rule not configured". Java and Kotlin only. (#265)
+- **Credential in the URL sent to analytics** (`analytics-url-leak`). A GA4/GTM tag plus a route or
+  URL read carrying `token`, `access_token`, `id_token` or an OAuth `code`. Clean when
+  `send_page_view` is false or `page_location` is rewritten. (#266)
+- **Fail-open service token filter** (`fail-open-auth`). A filter or interceptor that passes the
+  request when the configured expected token is null or blank, while another branch compares a
+  request header to it. Clean when it returns 401/500 or a startup assertion exists. (#267)
+- **Secret placeholder with a non-empty default** (`insecure-secret-default`). `${NAME:default}` for a
+  secret-named property in Java/Kotlin, `application*.yml` and `*.properties`. HIGH for a signing or
+  auth secret, MEDIUM otherwise, LOW in `-local`/`-dev`/`-test` profiles, INFO in example files.
+  Empty defaults are not reported here. (#268)
+
+### Changed
+
+- The technical brief states 81 distinct CWEs (was 77); the three new classes cite CWE-201/668,
+  CWE-598 and CWE-778. PDF and manifest rebuilt.
+
 ## [0.25.0] — 2026-11-27
 
 ### Added
