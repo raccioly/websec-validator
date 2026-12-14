@@ -33,16 +33,9 @@ SKIP_DIRS = {".git", "node_modules", "dist", "build", ".next", ".nuxt", "venv",
              # agent tooling + editor dirs + worktree copies — not the target app
              ".wolf", ".claude", ".worktrees", ".idea", ".vscode", ".agent", ".agents",
              ".codex", ".local"}
-CODE_EXT = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".py", ".go", ".rb",
-            ".java", ".php", ".cs", ".rs", ".kt", ".kts", ".swift", ".m", ".mm",
-            ".c", ".h", ".cpp", ".hpp", ".prisma", ".vue", ".svelte", ".mts", ".cts",
-             ".html", ".htm", ".jinja", ".jinja2", ".j2",
-            # Managed-cloud surfaces: AppSync GraphQL SDL (@aws_* auth directives) + VTL
-            # resolvers (where realtime/subscription authz actually lives, or is missing).
-            # REF-PENTEST #2/#5 lived in these file types — previously invisible to every
-            # iter_code()-based extractor. routes.py SPEC_PATH still splits .graphql/.gql out
-            # of the route list so SDL doesn't generate phantom endpoints.
-            ".graphql", ".gql", ".vtl"}
+from .._filetypes import CODE_EXT as _SHARED_CODE_EXT
+
+CODE_EXT = _SHARED_CODE_EXT
 # `security` USED to be in SKIP_DIRS. It arrived in the very first commit next to `websec-out/`, the
 # author's own gitignored engagement-output directory ("hold findings + tokens once probes run").
 # As a NAME rule it pruned every `security/` directory in every scanned project — commonly where
@@ -351,7 +344,7 @@ _TEST_FILE = re.compile(
     # tree, NOT just under a tests/ dir. Without this, root-level `test_curl.py` doing requests.get()
     # false-fires SSRF as if it were a production handler (real-repo FP: a real repo).
     r"|(?:^|/)test_[^/]*\.py$|(?:^|/)[^/]*_test\.py$|(?:^|/)conftest\.py$"
-    r"|(?:^|/)[\w.-]*\.config\.[cm]?[jt]sx?$"          # vite/vitest/jest/playwright/next/... .config.*
+    r"|(?:^|/)[\w.-]*\.?(?:vite|vitest|jest|playwright|next|nuxt|tailwind|postcss|eslint|prettier|webpack|rollup|babel|metro|astro|svelte|remix|tsup|drizzle|prisma|karma|cypress|storybook)[\w.-]*\.config\.[cm]?[jt]sx?$"
     r"|(?:^|/)(?:playwright|vitest|jest|cypress)\.[\w.]*$", re.I)
 # build / ops / CLI scripts run by an operator or CI, not reachable from an inbound HTTP request.
 # Broadened from real-repo FPs (a real app research/, a real repo live/, a real repo) — a doc/data
@@ -760,10 +753,11 @@ class RepoContext:
                                 | {self.rel(p) for p in self.glob("**/.env*", limit=200)})
             if candidates and shutil.which("git"):
                 try:
-                    proc = subprocess.run(["git", "-C", str(self.root), "check-ignore", "--stdin"],
-                                          input="\n".join(candidates), capture_output=True,
-                                          text=True, timeout=30)
-                    self._gitignored = {ln.strip() for ln in proc.stdout.splitlines() if ln.strip()}
+                    from .. import git_read
+                    proc = git_read.run(self.root, "-c", "core.quotePath=false",
+                                        "check-ignore", "--stdin", "-z",
+                                        input="\0".join(candidates) + "\0", timeout=30)
+                    self._gitignored = {ln for ln in proc.stdout.split("\0") if ln}
                 except Exception:
                     self._gitignored = set()
         return (rel or "").replace("\\", "/") in self._gitignored
@@ -972,8 +966,11 @@ class RepoContext:
         self._extension_manifests = found
         return list(found)
 
-    def exists(self, *names: str) -> bool:
-        return any(self._allowed(self.root / name) is not None for name in names)
+    def exists(self, *names: str | Path) -> bool:
+        return any(
+            self._allowed(n if isinstance(n, Path) and n.is_absolute() else self.root / n) is not None
+            for n in names
+        )
 
 
 def read_artifact(path: Path, max_bytes: int = 16 * 1024 * 1024) -> str:
@@ -1033,7 +1030,7 @@ def is_example_file(rel: str) -> bool:
     `settings.dist.ini`. Narrower than `is_doc_or_example`: this is the strongest placeholder signal
     there is, because the naming convention is what tells a human to copy-and-fill it."""
     base = ("/" + (rel or "").replace("\\", "/").lower().lstrip("/")).rsplit("/", 1)[-1]
-    return any(s in base for s in _EXAMPLE_SUFFIX)
+    return any(re.search(rf"{re.escape(s)}(?:\.|$)", base) for s in _EXAMPLE_SUFFIX)
 
 
 def is_doc_or_example(rel: str) -> bool:

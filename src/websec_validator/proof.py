@@ -37,7 +37,7 @@ def _git(args, cwd=None):
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0")
     return subprocess.run(["git", "-c", "core.hooksPath=" + os.devnull,
                            "-c", "protocol.file.allow=never", "-c", "core.fsmonitor=false", "-c", "init.templateDir=", *args], cwd=cwd, env=env,
-                          capture_output=True, text=True, check=True, timeout=240, stdin=subprocess.DEVNULL).stdout.strip()
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, timeout=240, stdin=subprocess.DEVNULL).stdout.strip()
 
 
 def _clean_tree(dest: Path) -> bool:
@@ -68,7 +68,7 @@ def _clean_tree(dest: Path) -> bool:
         else:
             if not stat.S_ISREG(info.st_mode) or info.st_size > 16 * 1024 * 1024:
                 return False
-            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
             with os.fdopen(fd, "rb") as stream:
                 opened = os.fstat(stream.fileno())
                 if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
@@ -110,9 +110,12 @@ def prepare_repo(entry: dict, workdir: Path) -> dict:
                 "revision_status": "local-path-unpinned", "actual_revision": None,
                 "reason": "Explicit local input; no immutable revision asserted."}
     revision, name, url = entry.get("revision", ""), entry.get("name", ""), entry.get("repo", "")
-    if not isinstance(revision, str) or not re.fullmatch(r"[a-fA-F0-9]{40}", revision):
+    if not isinstance(revision, str) or not re.fullmatch(r"[a-fA-F0-9]{40}", revision, re.ASCII):
         return {"path": None, "revision_status": "missing-or-invalid-pin", "reason": "Remote corpus requires a full 40-hex revision."}
-    if not isinstance(name, str) or not isinstance(url, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,100}", name) or not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+(?:\.git)?", str(url)):
+    if (not isinstance(name, str) or not isinstance(url, str)
+            or ".." in name or ".." in url
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,100}", name, re.ASCII)
+            or not re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?", str(url), re.ASCII)):
         return {"path": None, "revision_status": "invalid-source", "reason": "Expected a safe corpus name and public GitHub HTTPS repository."}
     workdir = Path(workdir); workdir.mkdir(parents=True, exist_ok=True)
     dest = workdir / name

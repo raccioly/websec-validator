@@ -245,16 +245,28 @@ def refresh(cache_dir=None, *, fetcher=None, now=None):
             _atomic(root / 'last-refresh.json', {'outcome': 'success', 'attempted_at': clock.isoformat(), 'snapshot_id': snapshot_id})
     except Exception as error:
         # Error type avoids reflecting URLs containing unexpected credentials or raw feed content.
-        _atomic(root / 'last-refresh.json', {'outcome': 'failed', 'attempted_at': clock.isoformat(),
-                                           'error': type(error).__name__, 'reason': 'feed-rollback' if 'older' in locals() and older else 'download-validation-or-publication',
-                                           'detail': 'public feed download, validation or snapshot publication failed; last valid snapshot retained'})
+        fail_doc = {'outcome': 'failed', 'attempted_at': clock.isoformat(),
+                    'error': type(error).__name__, 'reason': 'feed-rollback' if 'older' in locals() and older else 'download-validation-or-publication',
+                    'detail': 'public feed download, validation or snapshot publication failed; last valid snapshot retained'}
+        try:
+            with _publication_lock(root):
+                _atomic(root / 'last-refresh.json', fail_doc)
+        except Exception:
+            pass
     result = status(root, now=clock)
     result["network_used"] = fetcher is _fetch
     return result
 
 
-def _read(path, limit=MAX_EXPANDED * 2):
-    return json.loads(read_artifact(path, max_bytes=limit))
+def _read(path, limit=MAX_EXPANDED * 2, *, root=None):
+    target = Path(path)
+    if target.is_symlink():
+        raise ValueError('symlinked snapshot path refused')
+    if root is not None:
+        rel_parts = target.parts[len(Path(root).parts):]
+        if any(part.casefold() == '.local' for part in rel_parts):
+            raise ValueError('invalid .local path inside intel cache')
+    return json.loads(read_artifact(target, max_bytes=limit))
 
 
 def _valid_snapshot(body, now=None):
@@ -305,22 +317,28 @@ def _valid_snapshot(body, now=None):
 def load_snapshot(cache_dir=None, *, now=None):
     root = cache_path(cache_dir)
     try:
-        pointer = _read(root / 'current.json', 4096)
+        if root.is_symlink() or (root / 'snapshots').is_symlink():
+            return None
+        pointer = _read(root / 'current.json', 4096, root=root)
         sid = pointer.get('snapshot_id', '')
         if not isinstance(sid, str) or not re.fullmatch(r'[a-f0-9]{64}', sid):
             return None
-        body = _read(root / 'snapshots' / (sid + '.json'))
+        body = _read(root / 'snapshots' / (sid + '.json'), root=root)
         actual = _hash(_encoded({k: v for k, v in body.items() if k not in {'snapshot_id', 'retrieved_at'}}))
         return body if body.get('snapshot_id') == sid == actual and _valid_snapshot(body, now=now) else None
     except (OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError):
         return None
 
 
-def status(cache_dir=None, *, now=None):
+_UNSET = object()
+
+
+def status(cache_dir=None, *, now=None, snapshot=_UNSET):
     root, clock = cache_path(cache_dir), _now(now)
-    snapshot = load_snapshot(root, now=clock)
+    if snapshot is _UNSET:
+        snapshot = load_snapshot(root, now=clock)
     try:
-        last = _read(root / 'last-refresh.json', 8192)
+        last = _read(root / 'last-refresh.json', 8192, root=root)
         if not isinstance(last, dict):
             raise ValueError('invalid refresh record')
     except (OSError, ValueError):
@@ -352,12 +370,13 @@ def reassess(ledger, cache_dir=None, *, now=None):
     if any(not isinstance(ledger.get(key, {}), dict) for key in ('metadata', 'coverage')):
         raise ValueError('ledger metadata and coverage must be objects')
     result, events = copy.deepcopy(ledger), []
-    snapshot, report = load_snapshot(cache_dir, now=now), status(cache_dir, now=now)
+    snapshot = load_snapshot(cache_dir, now=now)
+    report = status(cache_dir, now=now, snapshot=snapshot)
     limitation = 'Known CVEs only: discovering new dependency CVEs requires an inventory/advisory rescan. Synthetic or feed changes do not prove exploitability.'
     if not snapshot:
         return {'ledger': result, 'events': [], 'intel': report, 'limitations': [limitation]}
     sid = snapshot['snapshot_id']
-    from .coverage import detector_revision
+    from .provenance import detector_revision
     current_revision = detector_revision()
     previous_revision = result.get('metadata', {}).get('reassessment_detector_revision') or result.get('coverage', {}).get('detector_revision')
     if previous_revision and previous_revision != current_revision:

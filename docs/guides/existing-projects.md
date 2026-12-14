@@ -276,19 +276,24 @@ feedback option.
 
 ## 6. Record a baseline
 
-Once triage is done, run again and keep the resulting ledger as your baseline. From then on, only
-findings that are **new**, **changed** (severity went up, or the CVE newly appears in CISA KEV) or
-**reopened** (an acknowledgement expired or became invalid) count toward the gate.
+Once triage is done, run again and export a committable compact baseline (or keep the full ledger).
+From then on, only findings that are **new**, **changed** (severity went up, or the CVE newly appears
+in CISA KEV) or **reopened** (an acknowledgement expired or became invalid) count toward the gate.
 
 ```bash
 websec run . --scan --require-complete
-cp websec-out/latest/findings-ledger.json <baseline-dir>/findings-ledger.json
+websec baseline write --from websec-out/latest/findings-ledger.json --out websec.baseline.json
 
-# later runs
-websec run . --scan --baseline <baseline-dir>/findings-ledger.json --fail-on high
+# later runs (accepts either websec.baseline.json or full findings-ledger.json)
+websec run . --scan --baseline websec.baseline.json --fail-on high
 ```
 
-The console reports `N new · N unchanged · N no longer observed`. Identities are semantic (attack
+`websec baseline write` emits a small, deterministically sorted JSON file containing semantic
+fingerprints, severities, tool version and ruleset digest — without evidence prose, remediation
+text or citations — so pull requests show an auditable diff when accepted findings change. If a
+later engine version bumps the ruleset, `websec run` reports the version/digest mismatch and lists
+findings triggered only by newly added rules/classes so you can refresh the baseline in one
+reviewed update. The console reports `N new · N unchanged · N no longer observed`. Identities are semantic (attack
 class, category, location without line number, rule, package, CVE and similar). So moving code
 within a file does not create a "new" finding. websec reports a finding that disappears as **no
 longer observed**. That is not proof of a fix. A malformed or unreadable baseline makes the

@@ -25,14 +25,14 @@ SUITES = ('control-scope',)
 
 
 def example():
-    data = json.loads(resources.files('websec_validator').joinpath('research/example.json').read_text())
+    data = json.loads(resources.files('websec_validator').joinpath('research/example.json').read_text(encoding="utf-8"))
     data['proposal']['detector_revision'] = detector_revision()
     return data
 
 
 def control_scope_cases():
     """Original shipped regression proposals; never download or execute fixture source."""
-    data = json.loads(resources.files('websec_validator').joinpath('research/control-scope-cases.json').read_text())
+    data = json.loads(resources.files('websec_validator').joinpath('research/control-scope-cases.json').read_text(encoding="utf-8"))
     for group in data:
         group['proposal']['detector_revision'] = detector_revision()
     return data
@@ -195,7 +195,7 @@ def evaluate(proposal, cases):
             with tempfile.TemporaryDirectory(prefix='websec-research-') as directory:
                 root = Path(directory)
                 for name, source in files.items():
-                    path = root / name; path.parent.mkdir(parents=True, exist_ok=True); path.write_text(source)
+                    path = root / name; path.parent.mkdir(parents=True, exist_ok=True); path.write_text(source, encoding="utf-8")
                 context = RepoContext(root, include_fixtures=True)
                 detected = _detected(context, detector_name, detector, routes)
                 if context.unreadable or context.oversized or context.truncated or set(context.input_hashes) != set(files):

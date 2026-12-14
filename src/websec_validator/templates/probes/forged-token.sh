@@ -14,7 +14,7 @@
 set -uo pipefail
 source "$(dirname "$0")/_lib.bash" || exit 2
 ctx="$(dirname "$0")/probe-context.json"
-BASE="${TARGET:-$(python3 -c "import json;print(json.load(open('$ctx'))['target_base_url'])" 2>/dev/null)}"
+BASE="${TARGET:-$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["target_base_url"])' "$ctx" 2>/dev/null)}"
 if [ -z "${BASE:-}" ] || [ "${BASE#FILL}" != "$BASE" ]; then
   echo "Set TARGET=http://host:port (or fill target_base_url in probe-context.json)"; exit 2
 fi
@@ -33,30 +33,30 @@ print(b({'alg':'RS256','typ':'JWT','kid':'forged'})+'.'+b({'sub':'websec-forged'
 # a false negative. (portable; macOS bash 3.2 lacks `mapfile`.)
 COOKIES=()
 [ -n "${COOKIE_NAME:-}" ] && COOKIES+=("$COOKIE_NAME")
-while IFS= read -r cn; do [ -n "$cn" ] && COOKIES+=("$cn"); done < <(python3 -c "
-import json
-for c in json.load(open('$ctx')).get('auth',{}).get('cookie_names',[]): print(c)
-" 2>/dev/null)
+while IFS= read -r cn; do [ -n "$cn" ] && COOKIES+=("$cn"); done < <(python3 -c '
+import json, sys
+for c in json.load(open(sys.argv[1])).get("auth",{}).get("cookie_names",[]): print(c)
+' "$ctx" 2>/dev/null)
 
 # Routes to test: GET reads + GET idor/ssrf candidates (always); writes when PROBE_WRITES=1.
 # Skip any path with an unfilled {param}. (portable; macOS bash 3.2 lacks `mapfile`.)
 ROUTES=()
-while IFS= read -r line; do [ -n "$line" ] && ROUTES+=("$line"); done < <(PROBE_WRITES="${PROBE_WRITES:-0}" python3 -c "
-import json, os
-c = json.load(open('$ctx')); eps = c['endpoints']
-rows = list(eps.get('reads', []))
-rows += [r.split('  ')[0] for r in eps.get('ssrf_candidates', [])]          # 'GET /x  (param: y)' -> 'GET /x'
-rows += [r for r in eps.get('idor_candidates', []) if r.split(' ',1)[0] == 'GET']
-if os.environ.get('PROBE_WRITES') == '1': rows += eps.get('writes', [])
+while IFS= read -r line; do [ -n "$line" ] && ROUTES+=("$line"); done < <(PROBE_WRITES="${PROBE_WRITES:-0}" python3 -c '
+import json, os, sys
+c = json.load(open(sys.argv[1])); eps = c["endpoints"]
+rows = list(eps.get("reads", []))
+rows += [r.split("  ")[0] for r in eps.get("ssrf_candidates", [])]          # "GET /x  (param: y)" -> "GET /x"
+rows += [r for r in eps.get("idor_candidates", []) if r.split(" ",1)[0] == "GET"]
+if os.environ.get("PROBE_WRITES") == "1": rows += eps.get("writes", [])
 seen=set(); out=[]
 for r in rows:
-    m = r.strip().split(' ', 1)
+    m = r.strip().split(" ", 1)
     if len(m) != 2: continue
-    meth, path = m[0], m[1].split('  ')[0].strip()
-    if '{' in path or (meth, path) in seen: continue
-    seen.add((meth, path)); out.append(meth + ' ' + path)
-print('\n'.join(out[:80]))
-" 2>/dev/null)
+    meth, path = m[0], m[1].split("  ")[0].strip()
+    if "{" in path or (meth, path) in seen: continue
+    seen.add((meth, path)); out.append(meth + " " + path)
+print("\n".join(out[:80]))
+' "$ctx" 2>/dev/null)
 if [ "${#ROUTES[@]}" -eq 0 ]; then
   echo "No concrete (no-{param}) routes in probe-context.json to test."; exit 2
 fi
@@ -95,4 +95,4 @@ if [ "$bypass" -gt 0 ]; then
   echo "  Route the guard through a VERIFYING decode (jwt.verify with the key / a checked server session),"
   echo "  the same path your properly-protected routes use. Never trust a decode-only (\"Unsafe\") result."
 fi
-exit "$bypass"
+exit $((bypass > 0 ? 1 : 0))

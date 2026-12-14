@@ -60,8 +60,11 @@ class InventoryTests(unittest.TestCase):
 
     def test_absolute_route_path_normalized_to_relative(self):
         # Noir emits ABSOLUTE code_paths; guards/sinks are repo-relative — they must still join.
+        import shutil
         import tempfile
-        root = Path(tempfile.mkdtemp()).resolve()
+        td = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, td, ignore_errors=True)
+        root = Path(td).resolve()
         (root / "src").mkdir()
         f = _facts(endpoints=[{"method": "GET", "path": "/z", "code_path": str(root / "src" / "s.js")}],
                    sinks={"ssrf": {"files": ["src/s.js"], "count": 1}}, target=str(root))

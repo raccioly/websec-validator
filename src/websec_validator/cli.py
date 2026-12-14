@@ -122,7 +122,7 @@ def _maybe_nudge_websecignore(target: Path, ledger: dict, unified: dict | None, 
     `.websec-ignore` exists yet — surfaces the suppression mechanism at the moment of need
     (DocGuard field report: the feature existed but was undiscoverable). Never auto-creates it."""
     from .extractors.base import is_script_file, is_test_file
-    if (target / ".websec-ignore").is_file() or (Path.cwd() / ".websec-ignore").is_file():
+    if (target / ".websec-ignore").is_file():
         return
     locs = [f.get("location", "") for f in ledger.get("findings", []) or []]
     locs += [f.get("file", "") for f in ((unified or {}).get("all") or [])]
@@ -154,6 +154,8 @@ def _new_run_dir(out: str | None) -> tuple:
     concurrently replacing the output tree.
     """
     import datetime
+    if not out and (Path.cwd() / "websec-out").is_symlink():
+        raise OSError("implicit output directory must not be a symlink; select --out deliberately")
     base = (Path(out).expanduser() if out else Path.cwd() / "websec-out").resolve()
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     base.mkdir(parents=True, exist_ok=True)
@@ -305,7 +307,7 @@ def cmd_init(args) -> int:
         else:
             dest = Path(args.claimspec).expanduser().resolve()
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(payload)
+            dest.write_text(payload, encoding="utf-8")
             print(f"websec init --claimspec: wrote {dest} — {report['entries']} entr(y/ies)")
         # The omissions are the whole point of reporting at all: a claimspec `ignore` document that
         # silently dropped half the policy would read to an auditor as the complete one. They go to
@@ -624,13 +626,12 @@ def cmd_run(args) -> int:
                                  include_fixtures=getattr(args, "include_fixtures", False))
         coverage.add_imports(facts, [bundle["report"] for bundle in imported])
         unified = findings.merge_imports(unified, [row for bundle in imported for row in bundle["findings"]])
-        (out / "sarif-imports.json").write_text(_safe.json(imported))
-        if not args.scan:
-            (out / "findings.json").write_text(_safe.json(unified["all"]))
+        (out / "sarif-imports.json").write_text(_safe.json(imported), encoding="utf-8")
+        (out / "findings.json").write_text(_safe.json(unified["all"]), encoding="utf-8")
         log(f"  imported {len(imported)} SARIF report(s): {sum(len(bundle['findings']) for bundle in imported)} findings; source freshness unverified")
     facts["coverage"]["build_id"] = ts
     recon.write_facts(_safe.obj(facts), out / "FACTS.json")
-    (out / "coverage.json").write_text(_safe.json(facts["coverage"]))
+    (out / "coverage.json").write_text(_safe.json(facts["coverage"]), encoding="utf-8")
 
     # 2c. SBOM (opt-in) — offline CycloneDX/SPDX via Trivy, alongside the other machine artifacts.
     sbom = None
@@ -645,7 +646,7 @@ def cmd_run(args) -> int:
     # 2d. Attack-surface inventory — the ranked per-endpoint planning table (also rendered in §3a of
     # the briefing, and the substrate for the DAST-prediction + pentest-plan sections).
     inv = inventory.build(facts)
-    (out / "attack-surface.json").write_text(_safe.json(inv))
+    (out / "attack-surface.json").write_text(_safe.json(inv), encoding="utf-8")
     _isum = inv.get("summary", {})
     if _isum.get("endpoints"):
         log(f"  attack surface: {_isum['endpoints']} endpoint(s) ranked · "
@@ -709,7 +710,7 @@ def cmd_run(args) -> int:
             {"base": diff_scope.get("base"), "error": diff_scope.get("error"),
              "repo_prefix": diff_scope.get("repo_prefix"),
              "files": {f: [list(r) for r in rs] for f, rs in (diff_scope.get("files") or {}).items()},
-             "counts": diff_counts}, indent=2))
+             "counts": diff_counts}, indent=2), encoding="utf-8")
         if diff_scope.get("error"):
             coverage.add_gap(facts, "diff", diff_scope["error"])
             log(f"  ⚠ --diff {args.diff}: {diff_scope['error']} — running UNSCOPED (whole repo)")
@@ -739,9 +740,36 @@ def cmd_run(args) -> int:
         base_fps = baseline.load_baseline(Path(args.baseline).expanduser())
         for error in getattr(base_fps, "errors", []):
             coverage.add_gap(facts, "baseline", error)
-        diff = baseline.diff(ledger, base_fps)
+        diff = baseline.diff(
+            ledger,
+            base_fps,
+            current_ruleset_digest=(facts.get("coverage") or {}).get("detector_revision"),
+            current_tool_version=__version__,
+        )
+        ledger["baseline_diff"] = {
+            "new_count": diff["new_count"],
+            "unchanged_count": diff["unchanged_count"],
+            "changed_count": diff["changed_count"],
+            "reopened_count": diff["reopened_count"],
+            "no_longer_observed_count": diff.get("no_longer_observed_count", 0),
+            "ruleset_changed": diff["ruleset_changed"],
+            "ruleset_mismatch": diff["ruleset_mismatch"],
+            "added_rule_findings_count": diff["added_rule_findings_count"],
+            "added_rule_findings": diff["added_rule_findings"],
+        }
         log(f"\n  baseline: {diff['new_count']} new · {diff['unchanged_count']} unchanged · "
             f"{diff.get('no_longer_observed_count', 0)} no longer observed (vs {args.baseline})")
+        if diff.get("ruleset_changed"):
+            mm = diff["ruleset_mismatch"] or {}
+            log(f"  ⚠ baseline was written with another ruleset "
+                f"(version {mm.get('baseline_version') or '?'} -> {mm.get('current_version') or '?'}, "
+                f"digest {str(mm.get('baseline_digest') or '?')[:19]} -> {str(mm.get('current_digest') or '?')[:19]})")
+            if diff["added_rule_findings_count"]:
+                log(f"    {diff['added_rule_findings_count']} new finding(s) matched rules/classes added after that baseline:")
+                for item in diff["added_rule_findings"][:20]:
+                    rule = item.get("rule_id") or item.get("attack_class") or "rule"
+                    log(f"      · [{item.get('severity') or 'UNKNOWN'}] {rule} {item.get('location') or ''} ({item.get('fingerprint')})")
+                log("    Update in one reviewed step: websec baseline write --from websec-out/latest/findings-ledger.json --out websec.baseline.json")
 
     # 4c. Evaluate the CI gate HERE, before any artifact is written, and record the verdict in the
     # ledger. Previously the gate ran after the artifacts were written and after the run was
@@ -766,8 +794,8 @@ def cmd_run(args) -> int:
     if _scoped:
         # --diff narrows the gate to findings in CHANGED files (PR semantics: don't fail a PR on
         # pre-existing debt it didn't touch). Only when scoping actually succeeded.
-        _gate_ledger = dict(ledger, findings=[f for f in ledger.get("findings", [])
-                                              if f.get("diff_state") in {"in-changed-file", "in-changed-hunk"}])
+        _gate_ledger = dict(_gate_ledger, findings=[f for f in _gate_ledger.get("findings", [])
+                                                    if f.get("diff_state") in {"in-changed-file", "in-changed-hunk"}])
     _gate = {"threshold": getattr(args, "fail_on", None),
              "require_complete": bool(getattr(args, "require_complete", False)),
              "new_only": bool(diff),
@@ -827,11 +855,11 @@ def cmd_run(args) -> int:
     ledger["gate"] = _gate
 
     recon.write_facts(_safe.obj(facts), out / "FACTS.json")
-    (out / "coverage.json").write_text(_safe.json(facts["coverage"]))
-    (out / "findings-ledger.json").write_text(_safe.json(ledger))
+    (out / "coverage.json").write_text(_safe.json(facts["coverage"]), encoding="utf-8")
+    (out / "findings-ledger.json").write_text(_safe.json(ledger), encoding="utf-8")
     from . import repairs
-    (out / "repair-plans.json").write_text(_safe.json(repairs.build(ledger)))
-    (out / "CONSTITUTION.md").write_text(_safe.text(constitution.render(constitution.build(facts, ledger))))
+    (out / "repair-plans.json").write_text(_safe.json(repairs.build(ledger)), encoding="utf-8")
+    (out / "CONSTITUTION.md").write_text(_safe.text(constitution.render(constitution.build(facts, ledger))), encoding="utf-8")
     if ledger["total"]:
         log(f"\n  ledger: {ledger['total']} finding(s) · {ledger['by_severity']} · confidence {ledger['by_confidence']}"
             + (f" · {ledger['suppressed']} suppressed" if ledger["suppressed"] else ""))
@@ -842,12 +870,12 @@ def cmd_run(args) -> int:
                 f"Each site still gates on its own.")
 
     # 5. briefing + comprehensive REPORT.md (immutable run record) + machine artifacts
-    (out / "AGENT-BRIEFING.md").write_text(_safe.text(briefing.render(facts, det, scan_results, manifest, unified, ledger)))
-    (out / "REPORT.md").write_text(_safe.text(report.render(facts, det, scan_results, unified, manifest, ts, ledger)))
+    (out / "AGENT-BRIEFING.md").write_text(_safe.text(briefing.render(facts, det, scan_results, manifest, unified, ledger)), encoding="utf-8")
+    (out / "REPORT.md").write_text(_safe.text(report.render(facts, det, scan_results, unified, manifest, ts, ledger)), encoding="utf-8")
     # SARIF is ALWAYS written — it's the enterprise/CI interchange artifact (GitHub Code Scanning etc.)
     sarif = formats.to_sarif(ledger, facts, __version__)
-    (out / "results.sarif").write_text(_safe.json(sarif))
-    (out / "findings.envelope.json").write_text(_safe.json(formats.to_json(ledger, facts, __version__, ts)))
+    (out / "results.sarif").write_text(_safe.json(sarif), encoding="utf-8")
+    (out / "findings.envelope.json").write_text(_safe.json(formats.to_json(ledger, facts, __version__, ts)), encoding="utf-8")
     # drop the full `all` finding list from the manifest — it's a duplicate of findings.json
     manifest_summary = {k: v for k, v in unified.items() if k != "all"} if unified else None
     (out / "manifest.json").write_text(_safe.json(
@@ -995,7 +1023,7 @@ def cmd_dynamic(args) -> int:
             print(f"     🚨 LEAK {lk['direction']} {lk['path']} → HTTP {lk['status']}")
 
     # merge dynamic evidence into the traceable ledger + write the immutable run report
-    facts_dict = json.loads(facts_path.read_text())
+    facts_dict = json.loads(facts_path.read_text(encoding="utf-8"))
     coverage.add_dynamic(facts_dict, dyn)
     # #255: artifacts carry a portable target (its directory name) plus `target_id`, so the recorded
     # target is often not a usable path. The run keeps that recorded identity. It reads a
@@ -1051,10 +1079,10 @@ def cmd_dynamic(args) -> int:
     else:
         _gate.update(verdict="pass", exit_code=EXIT_OK, failure_kind=None)
     ledger["gate"] = _gate
-    (out / "findings-ledger.json").write_text(_safe.json(ledger))
-    (out / "CONSTITUTION.md").write_text(_safe.text(constitution.render(constitution.build(facts_dict, ledger))))
+    (out / "findings-ledger.json").write_text(_safe.json(ledger), encoding="utf-8")
+    (out / "CONSTITUTION.md").write_text(_safe.text(constitution.render(constitution.build(facts_dict, ledger))), encoding="utf-8")
     (out / "REPORT.md").write_text(
-        report.render(facts_dict, {"available": [], "missing": []}, [], None, [], ts, ledger))
+        report.render(facts_dict, {"available": [], "missing": []}, [], None, [], ts, ledger), encoding="utf-8")
     print(f"\n  ledger: {ledger['total']} finding(s) · {ledger['by_severity']} · confidence {ledger['by_confidence']}")
 
     # self-improving calibration: dynamic is an oracle — fold this run's CONFIRMED results
@@ -1067,7 +1095,7 @@ def cmd_dynamic(args) -> int:
               f"into your local overlay → {rec['meta']['samples']} total; confidence now personalizes to your apps")
 
     recon.write_facts(_safe.obj(facts_dict), out / "FACTS.json")
-    (out / "coverage.json").write_text(_safe.json(facts_dict.get("coverage", {})))
+    (out / "coverage.json").write_text(_safe.json(facts_dict.get("coverage", {})), encoding="utf-8")
     if (facts_dict.get("coverage") or {}).get("execution_complete"):
         _publish_run(out)
     else:
@@ -1180,11 +1208,32 @@ def cmd_gate(args) -> int:
             return EXIT_INCOMPLETE
         if not paths:
             # Nothing changed is a PASS, but say which question was answered.
-            print(_gate.to_json({"tool": "websec-validator", "command": "gate", "passed": True,
-                                 "blocking_count": 0, "analyzed": [], "missed": [],
-                                 "scope_source": scope_source,
-                                 "scope_note": discovered.get("note", ""),
-                                 "reason": "no changed files to analyze"}))
+            clean_result = {
+                "tool": "websec-validator",
+                "command": "gate",
+                "passed": True,
+                "threshold": str(getattr(args, "fail_on", "medium") or "medium").lower(),
+                "min_confidence": str(getattr(args, "min_confidence", "low") or "low").lower(),
+                "execution_complete": True,
+                "execution_errors": [],
+                "blocking_count": 0,
+                "total_findings": 0,
+                "analyzed": [],
+                "matched": [],
+                "missed": [],
+                "findings": [],
+                "outside_scope_count": 0,
+                "outside_scope": [],
+                "acknowledged_count": 0,
+                "acknowledged": [],
+                "scope_source": scope_source,
+                "scope_note": discovered.get("note", ""),
+                "reason": "no changed files to analyze",
+            }
+            if getattr(args, "format", "text") == "json":
+                print(_gate.to_json(clean_result))
+            else:
+                print(_gate.render_text(clean_result))
             return 0
 
     result = _gate.evaluate(target, paths, args.fail_on, version=__version__,
@@ -1213,7 +1262,7 @@ def cmd_gate(args) -> int:
 
 def cmd_attest(args) -> int:
     """Project EXISTING run artifacts into an evidence table. Computes nothing, asserts nothing."""
-    from . import attest as _attest, hooks as _hooks
+    from . import attest as _attest, _hooks_store as _hooks
     run_dir = Path(args.run).expanduser().resolve() if getattr(args, "run", None) else None
     if run_dir is None:
         # `_publish_run` points <out>/latest at the newest COMPLETED run; nothing else is a default.
@@ -1238,7 +1287,16 @@ def cmd_attest(args) -> int:
               file=sys.stderr)
         return EXIT_USAGE
 
-    bypasses = _hooks.read_bypasses(Path(getattr(args, "repo", None) or ".").expanduser())
+    repo_arg = getattr(args, "repo", None)
+    if not repo_arg:
+        try:
+            _led = json.loads((run_dir / "findings-ledger.json").read_text(encoding="utf-8"))
+            _rec_target = _led.get("target")
+            if isinstance(_rec_target, str) and _rec_target and Path(_rec_target).is_dir():
+                repo_arg = _rec_target
+        except (OSError, ValueError):
+            pass
+    bypasses = _hooks.read_bypasses(Path(repo_arg or ".").expanduser())
     result = _attest.build(run_dir, bypasses=bypasses)
     fmt = getattr(args, "format", "text")
     if fmt == "json":
@@ -1360,6 +1418,13 @@ def cmd_feedback(args) -> int:
             print("aborted; nothing written", file=sys.stderr)
             return 2
 
+    try:
+        destination = _default_out(Path.cwd(), args.out) / fb.FEEDBACK_FILENAME
+        fb.append(destination, record)
+    except (fb.FeedbackError, OSError) as exc:
+        print(f"cannot record feedback: {exc}", file=sys.stderr)
+        return 2
+
     # A false-positive report is the ONE verdict that is also a calibration label (is_real=False).
     # It is stored as a PENDING CANDIDATE, never as a measured sample: an operator's verdict is
     # evidence, not proof, and a wrong label would lower P(real) for that bucket on every future
@@ -1376,13 +1441,6 @@ def cmd_feedback(args) -> int:
         candidate = calibration.record_candidate(
             record, detector_revision=_cov.get("detector_revision", ""),
             analyzed_input_digest=_cov.get("analyzed_input_digest", ""))
-
-    try:
-        destination = _default_out(Path.cwd(), args.out) / fb.FEEDBACK_FILENAME
-        fb.append(destination, record)
-    except (fb.FeedbackError, OSError) as exc:
-        print(f"cannot record feedback: {exc}", file=sys.stderr)
-        return 2
 
     url = fb.issue_url(record)
     if getattr(args, "format", None) == "json":
@@ -1457,7 +1515,7 @@ def cmd_research(args) -> int:
 
 
 def cmd_hooks(args) -> int:
-    from . import hooks as _hooks
+    from . import _hooks_store as _hooks
     path = Path(args.path).expanduser() if getattr(args, "path", None) else Path(".")
     try:
         if getattr(args, "agent", False):
@@ -1502,13 +1560,20 @@ def cmd_hooks(args) -> int:
 def cmd_install(args) -> int:
     from . import install as _install
     project_dir = Path(args.project_dir).expanduser() if args.project_dir else Path(".")
+    if not args.user and not project_dir.is_dir():
+        print(f"error: project directory not found: {project_dir}", file=sys.stderr)
+        return 2
     if args.host == "status":
-        print(_install.status(project_dir=project_dir, user=args.user))
-        return 0
+        try:
+            print(_install.status(project_dir=project_dir, user=args.user))
+            return 0
+        except (ValueError, OSError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
     try:
         msg = _install.install(args.host, project_dir=project_dir, user=args.user,
                                uninstall=args.uninstall)
-    except ValueError as e:
+    except (ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     print(msg)
@@ -1664,7 +1729,7 @@ def cmd_calibrate(args) -> int:
             return 0
         dest = Path(args.claimspec).expanduser().resolve()
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(text)
+        dest.write_text(text, encoding="utf-8")
         cells = len(doc["buckets"])
         print(f"websec calibrate --claimspec: wrote {dest} — source.kind={doc['source']['kind']}, "
               f"evidenceStatus={doc['source']['evidenceStatus']}, {cells} primary cell(s), "
@@ -1735,7 +1800,7 @@ def cmd_calibrate(args) -> int:
                else Path.home() / ".cache" / "websec-corpus")
     out_path = (Path(args.out).expanduser().resolve() if args.out
                 else Path(calibration.__file__).resolve().parent / "calibration.json")
-    corpus = json.loads(corpus_path.read_text())
+    corpus = json.loads(corpus_path.read_text(encoding="utf-8"))
     workdir.mkdir(parents=True, exist_ok=True)
     print("websec calibrate — fitting confidence against the labeled vuln corpus")
     print(f"  corpus:  {corpus_path}\n  workdir: {workdir}\n  out:     {out_path}\n")
@@ -1788,7 +1853,7 @@ def cmd_calibrate(args) -> int:
     if not table["meta"]["n_total"]:
         print("No verified corpus labels matched; calibration was not replaced.")
         return 2
-    out_path.write_text(json.dumps(table, indent=2) + "\n")
+    out_path.write_text(json.dumps(table, indent=2) + "\n", encoding="utf-8")
     print(f"\n  fitted {table['meta']['n_total']} findings across {len(used)} app(s) → {out_path}")
     for k, v in table["by_label"].items():
         print(f"    {k:7} {v['k']}/{v['n']} real · p={v['p']} · 95% CI {v['ci']}")
@@ -1836,6 +1901,28 @@ def _print_facts_summary(facts: dict, log=print) -> None:
         f"writes={len(tg.get('write_endpoints', []))}")
 
 
+def cmd_baseline(args) -> int:
+    """Project a findings ledger into a deterministic, committable compact baseline."""
+    from .extractors import profiles
+    known_classes = sorted(set(findings.STANDARDS) | set(findings.REMEDIATION))
+    known_rules = sorted({cid for _name, _langs, checks in profiles._SPECS for cid in checks})
+    try:
+        doc = baseline.write_compact(
+            Path(args.source).expanduser(),
+            Path(args.out).expanduser(),
+            tool_version=__version__,
+            ruleset_digest=coverage.detector_revision(),
+            known_attack_classes=known_classes,
+            known_rule_ids=known_rules,
+        )
+    except (OSError, ValueError, TypeError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return EXIT_USAGE
+    digest = str(doc.get("ruleset_digest") or "")[:19] or "?"
+    print(f"wrote {args.out} ({len(doc['entries'])} entries, ruleset {digest})")
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="websec",
         description="Defensive, local-first security recon that briefs your AI coding agent — "
@@ -1845,7 +1932,7 @@ def build_parser() -> argparse.ArgumentParser:
     # metavar lists every user-facing command (every subparser registered with `help=`). recon,
     # proof and calibrate are left out of it on purpose and still work when invoked explicitly.
     sub = p.add_subparsers(dest="cmd", required=True,
-                          metavar="{run,init,doctor,update-check,emit-context,dynamic,mcp,capabilities,demo,explain,feedback,intel,research,repair-verify,gate,attest,install,hooks}")
+                          metavar="{run,init,baseline,doctor,update-check,emit-context,dynamic,mcp,capabilities,demo,explain,feedback,intel,research,repair-verify,gate,attest,install,hooks}")
 
     uc = sub.add_parser("update-check", help="advisory release metadata; offline unless --online")
     uc.add_argument("--online", action="store_true",
@@ -1927,8 +2014,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="scope to what changed vs REF (e.g. --diff main): tags findings "
                         "in-changed-file, emits exact hunk line ranges to diff-scope.json, and "
                         "narrows --fail-on to changed files (PR/CI review mode)")
-    r.add_argument("--baseline", metavar="LEDGER.json",
-                   help="prior ledger for new/unchanged/changed/reopened/no-longer-observed lifecycle")
+    r.add_argument("--baseline", metavar="PATH",
+                   help="prior findings-ledger.json or compact websec.baseline.json for new/unchanged/changed/reopened/no-longer-observed lifecycle")
     r.add_argument("--graph", metavar="GRAPH.json",
                    help="a graphify graph.json for blast-radius enrichment "
                         "(auto-detected at <target>/graphify-out/graph.json if present)")
@@ -1956,6 +2043,15 @@ def build_parser() -> argparse.ArgumentParser:
                    help="export the reviewed `fingerprint:` acknowledgements already in "
                         ".websec-ignore as a claimspec v1 `ignore` document; `-` writes to stdout")
     i.set_defaults(func=cmd_init)
+
+    bl = sub.add_parser("baseline", help="manage committable compact baseline files")
+    bl_actions = bl.add_subparsers(dest="action", required=True)
+    bl_write = bl_actions.add_parser("write", help="project a findings-ledger.json into a sorted compact baseline")
+    bl_write.add_argument("--from", dest="source", required=True, metavar="LEDGER.json",
+                          help="prior findings-ledger.json to compact")
+    bl_write.add_argument("--out", default="websec.baseline.json", metavar="FILE",
+                          help="output path for the compact baseline (default: websec.baseline.json)")
+    bl_write.set_defaults(func=cmd_baseline)
 
     d = sub.add_parser("doctor", help="show which scanners are installed")
     d.add_argument("target", nargs="?", help="optional repo to scope scanner relevance")
@@ -2157,7 +2253,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-_COMMANDS = {"run", "recon", "init", "doctor", "emit-context", "proof", "dynamic", "calibrate", "mcp", "install", "hooks", "repair-verify", "capabilities", "intel", "research", "feedback", "gate", "attest", "explain", "demo", "update-check"}
+_COMMANDS = {"run", "recon", "init", "baseline", "doctor", "emit-context", "proof", "dynamic", "calibrate", "mcp", "install", "hooks", "repair-verify", "capabilities", "intel", "research", "feedback", "gate", "attest", "explain", "demo", "update-check"}
 
 
 def main(argv=None) -> int:

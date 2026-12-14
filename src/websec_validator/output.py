@@ -26,20 +26,24 @@ def checked_path(base: Path, relative: str | Path) -> Path:
             expected = stat.S_ISREG if index == len(rel.parts) - 1 else stat.S_ISDIR
             if not expected(mode):
                 raise OSError("output has an unexpected file type")
-    path.resolve().relative_to(base)
+    try:
+        resolved = path.resolve()
+        resolved.relative_to(base)
+    except ValueError as error:
+        raise OSError("output escapes base directory") from error
     return path
 
 
-def write_text(base: Path, relative: str | Path, content: str) -> Path:
+def write_bytes(base: Path, relative: str | Path, content: bytes) -> Path:
     path = checked_path(base, relative)
     path.parent.mkdir(parents=True, exist_ok=True)
     path = checked_path(base, relative)
     fd, name = tempfile.mkstemp(prefix=".websec-write-", dir=path.parent)
     temporary = Path(name)
     try:
-        if path.exists():
-            os.fchmod(fd, stat.S_IMODE(path.stat().st_mode))
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        if path.exists() and hasattr(os, "fchmod"):
+            os.fchmod(fd, stat.S_IMODE(path.lstat().st_mode))
+        with os.fdopen(fd, "wb") as handle:
             fd = None
             handle.write(content)
         os.replace(temporary, path)
@@ -48,3 +52,7 @@ def write_text(base: Path, relative: str | Path, content: str) -> Path:
             os.close(fd)
         temporary.unlink(missing_ok=True)
     return path
+
+
+def write_text(base: Path, relative: str | Path, content: str) -> Path:
+    return write_bytes(base, relative, content.encode("utf-8"))

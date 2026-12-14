@@ -27,9 +27,10 @@ IFS=',' read -ra PATHS <<< "$PATHS_RAW"
 fails=0
 for path in "${PATHS[@]}"; do
   # attempt to re-set the CURRENT password (most direct reuse test)
+  payload=$(python3 -c 'import json,sys;print(json.dumps({"currentPassword":sys.argv[1],"newPassword":sys.argv[1]}))' "$CURRENT_PW")
   code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$TARGET$path" \
         -H "Authorization: Bearer $TOKEN_A" -H 'content-type: application/json' \
-        -d "{\"currentPassword\":\"$CURRENT_PW\",\"newPassword\":\"$CURRENT_PW\"}" 2>/dev/null || true)
+        -d "$payload" 2>/dev/null || true)
   if [[ "$code" =~ ^(400|409|422)$ ]]; then
     printf '  ok    %-34s re-set-same rejected (HTTP %s)\n' "$path" "$code"
   elif [[ "$code" =~ ^2 ]]; then
@@ -39,4 +40,4 @@ for path in "${PATHS[@]}"; do
   fi
 done
 echo "summary: $fails set-password path(s) allow re-using the current password (history/reuse control missing)"
-exit "$fails"
+exit $((fails > 0 ? 1 : 0))

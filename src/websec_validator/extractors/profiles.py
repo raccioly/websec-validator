@@ -93,7 +93,7 @@ def node_metadata(text: str) -> dict:
     Npm dependency sections are name-to-spec objects. Text in scripts,
     descriptions, exports and malformed sections cannot create dependencies.
     """
-    from .stack import NODE_FRAMEWORKS, DATASTORES
+    from ._catalog import NODE_FRAMEWORKS, DATASTORES
     deps = set()
     errors = []
     try:
@@ -145,7 +145,7 @@ def _manifest_metadata(service: dict, text: str, name: str) -> list:
     if language:
         service["languages"].add(language)
     # Local import avoids coupling the catalog API to the stack driver's initialization.
-    from .stack import PY_FRAMEWORKS
+    from ._catalog import PY_FRAMEWORKS
     if name == "package.json":
         metadata = node_metadata(text)
         for key in ("frameworks", "datastores", "languages"):

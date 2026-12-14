@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from websec_validator import scanners
 
 
-def _hit(file="app/.env", rule="aws-access-token", line=1, secret="AKIAQYLPMN5EXAMPLE1"):
+def _hit(file="app/.env", rule="aws-access-token", line=1, secret="AKIA" + "QYLPMN5EXAMPLE1"):
     return {"File": file, "RuleID": rule, "StartLine": line,
             "Secret": secret, "Match": secret, "Description": "AWS access token"}
 

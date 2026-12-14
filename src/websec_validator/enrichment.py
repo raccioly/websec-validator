@@ -66,13 +66,13 @@ def _js_root(spec: str) -> str:
     return parts[0]
 
 
-def _import_roots(target: Path) -> tuple[set, set]:
+def _import_roots(target: Path, excludes=()) -> tuple[set, set]:
     """(js_roots, py_roots): package/module roots imported anywhere in first-party source.
 
     Reuses RepoContext's single bounded walk (SKIP_DIRS-aware — node_modules/venv already excluded)."""
     js, py = set(), set()
     try:
-        ctx = RepoContext(target)
+        ctx = RepoContext(target, excludes=excludes)
     except Exception:
         return js, py
     for _p, rel, text in ctx.iter_code():
@@ -104,13 +104,13 @@ def _py_candidates(pkg: str) -> set:
     return {c for c in cands if c}
 
 
-def enrich_reachability(findings: list, target: "Path | str | None") -> dict:
+def enrich_reachability(findings: list, target: "Path | str | None", excludes=()) -> dict:
     """Tag each SCA/CVE finding with `reachability` ∈ {imported, no-import-found, n/a} and annotate
     the title for declared-only packages. ADDITIVE — severity/count unchanged. Returns a summary."""
     sca = [f for f in findings if f.get("category") == "sca" and f.get("pkg")]
     if not sca or not target:
         return {"analyzed": 0, "imported": 0, "declared_only": 0, "not_analyzed": 0}
-    js_roots, py_roots = _import_roots(Path(target))
+    js_roots, py_roots = _import_roots(Path(target), excludes=excludes)
     # If we could not read ANY import from the tree (unreadable target, exotic layout, empty walk),
     # we have no evidence either way. Claiming "no import found" would silently de-prioritise every
     # CVE — including CRITICAL/KEV ones — as "likely unreachable". Make no claim instead.
@@ -202,7 +202,7 @@ def enrich_exploitability(findings: list, cache_dir: "Path | str | None" = None)
     cache = Path(cache_dir) if cache_dir else _cache_dir()
     from . import intel
     snapshot = intel.load_snapshot(cache)
-    provenance = intel.status(cache)
+    provenance = intel.status(cache, snapshot=snapshot)
     if snapshot:
         epss, kev = snapshot["epss"], set(snapshot["kev"])
     else:
@@ -211,8 +211,9 @@ def enrich_exploitability(findings: list, cache_dir: "Path | str | None" = None)
         return {"available": False, "kev": 0, "high_epss": 0, "intel": provenance}
     kev_n = high_epss = 0
     for f in findings:
-        cve = (f.get("cve") or f.get("key") or "").upper()
-        if not _CVE_RE.match(cve):
+        candidates = [f.get("cve"), f.get("key"), *(f.get("advisory_aliases") or [])]
+        cve = next((str(c).upper() for c in candidates if isinstance(c, str) and _CVE_RE.match(c)), "")
+        if not cve:
             continue
         f["intel"] = provenance
         notes = []

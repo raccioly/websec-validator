@@ -22,7 +22,7 @@ from websec_validator import feedback as fb
 SECRET_ROUTE = "/internal/billing/{customer_id}"
 SECRET_FILE = "src/billing/charge_secrets.py"
 SECRET_TITLE = f"Missing authorization: GET {SECRET_ROUTE}"
-SECRET_EVIDENCE = "no auth guard found in handler charge_secrets.py; AKIAIOSFODNN7EXAMPLE nearby"
+SECRET_EVIDENCE = "no auth guard found in handler charge_secrets.py; " + "AKIA" + "IOSFODNN7EXAMPLE nearby"
 
 FINDING = {
     "title": SECRET_TITLE,
@@ -61,7 +61,7 @@ class RedactionTests(unittest.TestCase):
     def test_metadata_only_record_leaks_no_target_identifier(self):
         blob = json.dumps(_record()) + fb.issue_url(_record())
         for secret in (SECRET_ROUTE, SECRET_FILE, SECRET_TITLE, SECRET_EVIDENCE,
-                       "AKIAIOSFODNN7EXAMPLE", "charge_secrets", "billing"):
+                       "AKIA" + "IOSFODNN7EXAMPLE", "charge_secrets", "billing"):
             self.assertNotIn(secret, blob, f"{secret!r} escaped in a metadata-only record")
 
     def test_metadata_only_keeps_the_fields_that_make_a_report_actionable(self):

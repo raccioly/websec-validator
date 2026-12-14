@@ -78,12 +78,21 @@ def details(routine: str, target: str) -> list:
 
 
 def api(path: str):
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "websec-jules-preflight"}
-    if os.environ.get("GITHUB_TOKEN"):
-        headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
-    req = urllib.request.Request(f"https://api.github.com/repos/{REPO}{path}", headers=headers)
-    with urllib.request.urlopen(req, timeout=20) as resp:   # noqa: S310 — fixed https host
-        return json.load(resp)
+    rows = []
+    for page in range(1, 6):
+        headers = {"Accept": "application/vnd.github+json", "User-Agent": "websec-jules-preflight"}
+        if os.environ.get("GITHUB_TOKEN"):
+            headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
+        sep = "&" if "?" in path else "?"
+        req = urllib.request.Request(f"https://api.github.com/repos/{REPO}{path}{sep}page={page}", headers=headers)
+        with urllib.request.urlopen(req, timeout=20) as resp:   # noqa: S310 — fixed https host
+            batch = json.load(resp)
+        if not isinstance(batch, list) or not batch:
+            break
+        rows.extend(batch)
+        if len(batch) < 100:
+            break
+    return rows
 
 
 def stop(reason: str):

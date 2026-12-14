@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import re
+import warnings
 from pathlib import PurePosixPath
 
 from .base import is_test_file
@@ -110,7 +111,9 @@ def analyze(ctx, facts: dict) -> dict:
         result["modules_parsed"] += 1
         nodes = []
         try:
-            tree = ast.parse(text, filename=rel)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", SyntaxWarning)
+                tree = ast.parse(text, filename=rel)
             for node in ast.walk(tree):
                 nodes.append(node)
                 total_nodes += 1

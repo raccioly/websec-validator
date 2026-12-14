@@ -36,19 +36,25 @@ def request(method: str, path: str, body=None, *, accept_status=()):
     if data:
         req.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(req) as r:
+        with urllib.request.urlopen(req, timeout=30) as r:
             raw = r.read()
             return r.status, (json.loads(raw) if raw else None)
     except urllib.error.HTTPError as e:
-        raw = e.read()
-        payload = None
         try:
-            payload = json.loads(raw)
-        except Exception:
-            payload = {"raw": raw.decode("utf-8", "replace")}
-        if e.code in accept_status:
-            return e.code, payload
-        raise SystemExit(f"{method} {url} -> {e.code}: {payload}")
+            raw = e.read()
+            payload = None
+            try:
+                payload = json.loads(raw)
+            except Exception:
+                payload = {"raw": raw.decode("utf-8", "replace")}
+            if e.code in accept_status:
+                return e.code, payload
+            raise SystemExit(f"{method} {url} -> {e.code}: {payload}")
+        finally:
+            try:
+                e.close()
+            except Exception:
+                pass
 
 
 def get(path, **kw):
@@ -74,12 +80,17 @@ def paged(path):
     sep = "&" if "?" in path else "?"
     url = f"{path}{sep}per_page=100"
     out = []
-    while url:
-        req = urllib.request.Request(url if url.startswith("http") else f"{API}{url}")
+    pages = 0
+    while url and pages < 100:
+        pages += 1
+        target_url = url if url.startswith("http") else f"{API}{url}"
+        if not target_url.startswith(f"{API}/"):
+            raise SystemExit(f"refusing unexpected GitHub API pagination URL: {target_url}")
+        req = urllib.request.Request(target_url)
         req.add_header("Authorization", f"Bearer {_token()}")
         req.add_header("Accept", "application/vnd.github+json")
         req.add_header("User-Agent", "websec-validator-automation")
-        with urllib.request.urlopen(req) as r:
+        with urllib.request.urlopen(req, timeout=30) as r:
             out.extend(_as_list(json.loads(r.read())))
             link = r.headers.get("Link", "")
         url = ""

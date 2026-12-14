@@ -21,7 +21,7 @@ set -uo pipefail
 source "$(dirname "$0")/_lib.bash" || exit 2
 
 ctx="$(dirname "$0")/probe-context.json"
-BASE="${TARGET:-$(python3 -c "import json;print(json.load(open('$ctx'))['target_base_url'])" 2>/dev/null)}"
+BASE="${TARGET:-$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["target_base_url"])' "$ctx" 2>/dev/null)}"
 KEY="${KEY:-}"
 KEY_FIELD="${KEY_FIELD:-licenseKey}"
 DEVICE_FIELD="${DEVICE_FIELD:-visitorId}"   # the per-device id the client already sends (see FACTS tenant keys)
@@ -35,7 +35,7 @@ if [ -z "$KEY" ]; then
 fi
 
 EPS=()
-while IFS= read -r line; do [ -n "$line" ] && EPS+=("$line"); done < <(python3 -c "import json;[print(e) for e in json.load(open('$ctx'))['endpoints']['writes']]" 2>/dev/null)
+while IFS= read -r line; do [ -n "$line" ] && EPS+=("$line"); done < <(python3 -c 'import json,sys;[print(e) for e in json.load(open(sys.argv[1]))["endpoints"]["writes"]]' "$ctx" 2>/dev/null)
 if [ "${#EPS[@]}" -eq 0 ]; then
   echo "No gated endpoints in probe-context.json — add the license-gated 'METHOD /path' lines under endpoints.writes."; exit 2
 fi
@@ -47,9 +47,10 @@ for ep in "${EPS[@]}"; do
   ok=0; blocked=0
   for i in $(seq 1 "$SEATS"); do
     dev="probe-device-$(printf '%032x' "$i")"
+    payload=$(python3 -c 'import json,sys;print(json.dumps({sys.argv[1]:sys.argv[2],sys.argv[3]:sys.argv[4]}))' "$KEY_FIELD" "$KEY" "$DEVICE_FIELD" "$dev")
     code=$(curl -s -o /dev/null -w '%{http_code}' -X "$method" "$BASE$path" \
       -H "Content-Type: application/json" \
-      -d "{\"$KEY_FIELD\":\"$KEY\",\"$DEVICE_FIELD\":\"$dev\"}")
+      -d "$payload")
     if [ "$code" = "200" ]; then ok=$((ok+1)); else blocked=$((blocked+1)); fi
   done
   verdict="NO-CAP (all $ok/$SEATS devices accepted — one key works everywhere)"

@@ -50,11 +50,11 @@ _TIMEOUT = 20
 _MAX_FILES = 200
 _LIST_CAP = 20
 
+from ._filetypes import GATE_CODE_SUFFIXES, is_analyzable_path
+
 # Analyzing a file is pointless if no detector reads that suffix; this only trims the scope, it
 # never suppresses a finding (an unlisted suffix would produce none anyway).
-_CODE_SUFFIXES = {".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".go",
-                  ".rb", ".php", ".java", ".cs", ".sql", ".tf", ".yml", ".yaml", ".json", ".toml",
-                  ".env", ".sh", ".bash", ".vue", ".svelte", ".astro"}
+_CODE_SUFFIXES = GATE_CODE_SUFFIXES
 
 
 def _git(repo: Path, *args: str):
@@ -125,7 +125,7 @@ def working_tree_paths(repo: Path) -> dict:
         if path in seen:
             continue
         seen.add(path)
-        if Path(path).suffix.lower() in _CODE_SUFFIXES:
+        if is_analyzable_path(path, include_json=True):
             paths.append(path)
     return {"paths": sorted(paths)[:_MAX_FILES], "source": "working-tree", "scope_determined": True,
             "truncated": len(paths) > _MAX_FILES,

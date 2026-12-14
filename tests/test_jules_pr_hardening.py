@@ -5,6 +5,8 @@ proving the true positives the PR as written would have lost still fire — the 
 quality-monotonic bar: no false-negative regression, no FP comeback.
 """
 
+import atexit
+import shutil
 import sys
 import tempfile
 import time
@@ -26,6 +28,7 @@ from websec_validator.extractors.tenant import TenantExtractor              # no
 
 def repo(files: dict) -> RepoContext:
     d = Path(tempfile.mkdtemp())
+    atexit.register(shutil.rmtree, d, True)
     for rel, body in files.items():
         p = d / rel
         p.parent.mkdir(parents=True, exist_ok=True)

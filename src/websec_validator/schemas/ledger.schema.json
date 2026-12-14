@@ -95,6 +95,7 @@
             "findings",
             "incomplete",
             "findings+incomplete",
+            "no-analyzable-source",
             null
           ],
           "description": "Which condition produced a non-zero exit. A run that is BOTH gate-failing and incomplete exits 1 (the definite fact) and records 'findings+incomplete' here, so the collapse to one exit code loses nothing."

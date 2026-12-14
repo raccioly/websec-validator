@@ -182,6 +182,14 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(_git(self.root, "status", "--porcelain").stdout, "")
         self.assertFalse(list(self.root.rglob("__pycache__")), "counter wrote bytecode into the tree")
 
+    def test_subprocess_counter_reports_non_zero_exit_as_discovery_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_tests = Path(tmp) / "tests"
+            bad_tests.mkdir()
+            (bad_tests / "test_broken.py").write_text("import definitely_missing_module_xyz\n", encoding="utf-8")
+            with self.assertRaises(test_floor.DiscoveryError):
+                test_floor.count_in_subprocess(bad_tests)
+
 
 if __name__ == "__main__":
     unittest.main()

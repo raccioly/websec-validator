@@ -160,7 +160,7 @@ def analyze(text: str, rel: str) -> dict:
             continue
         owner = next((m for m in methods if m["start"] < call.start() < m["end"]), None)
         bound = sorted({op for op in dynamic if owner and owner in exposed
-                        and re.split(r"[.\s(\[]", op, 1)[0] in owner["params"]})
+                        and re.split(r"[.\s(\[]", op, maxsplit=1)[0] in owner["params"]})
         queries.append({"offset": call.start(), "end": close, "line": masked.count("\n", 0, call.start()) + 1,
                         "dynamic": dynamic[:6], "request_bound": bound[:6]})
     without_sharing = re.search(r"\bwithout\s+sharing\s+class\s+(\w+)", masked, re.I)

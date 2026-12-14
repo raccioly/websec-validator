@@ -35,14 +35,15 @@ MARKERS='at /|node_modules|Traceback \(most recent|File "|\.ts:[0-9]|\.js:[0-9]|
 fails=0
 for cand in "${CANDS[@]}"; do
   method="${cand%% *}"; path="${cand#* }"
+  ep_fail=0
   for body in "${PAYLOADS[@]}"; do
     resp=$(curl -s -m 8 -X "$method" "$TARGET$path" ${AUTH[@]+"${AUTH[@]}"} -H 'content-type: application/json' -d "$body" 2>&1 || true)
     if printf '%s' "$resp" | grep -qiE "$MARKERS"; then
       hit=$(printf '%s' "$resp" | grep -oiE "$MARKERS" | head -1)
-      printf '  FAIL  %s %s  → leaks internals: %s\n' "$method" "$path" "$hit"; fails=$((fails+1)); break
+      printf '  FAIL  %s %s  → leaks internals: %s\n' "$method" "$path" "$hit"; fails=$((fails+1)); ep_fail=1; break
     fi
   done
-  [ "$fails" -eq 0 ] && printf '  ok    %s %s  generic error (no stack leaked)\n' "$method" "$path"
+  [ "$ep_fail" -eq 0 ] && printf '  ok    %s %s  generic error (no stack leaked)\n' "$method" "$path"
 done
 echo "summary: $fails endpoint(s) leaked a stack trace / internal path"
-exit "$fails"
+exit $((fails > 0 ? 1 : 0))

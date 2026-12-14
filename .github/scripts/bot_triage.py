@@ -26,8 +26,8 @@ import gh            # noqa: E402
 import jules_policy  # noqa: E402
 import triage        # noqa: E402
 
-REPO = os.environ["REPO"]
-PR_NUMBER = int(os.environ["PR_NUMBER"])
+REPO = os.environ.get("REPO", "")
+PR_NUMBER = int(os.environ["PR_NUMBER"]) if os.environ.get("PR_NUMBER") else 0
 DEPENDABOT = "dependabot[bot]"
 MARKER = "<!-- websec-automation:triage -->"
 
@@ -78,12 +78,23 @@ def triage_jules(pr, files):
     open_prs = [shape(p) for p in gh.paged(f"/repos/{REPO}/pulls?state=open")
                 if jules_policy.is_jules(p["user"]["login"]) and p["number"] != PR_NUMBER]
     closed_prs = []
-    for p in gh.paged(f"/repos/{REPO}/pulls?state=closed&sort=updated&direction=desc"):
-        if not jules_policy.is_jules(p["user"]["login"]) or not p.get("closed_at"):
-            continue
-        if dt.datetime.fromisoformat(p["closed_at"].replace("Z", "+00:00")) < cutoff:
-            continue
-        closed_prs.append(shape(p))
+    for page in range(1, 6):
+        batch = gh.get(f"/repos/{REPO}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page={page}") or []
+        if not batch:
+            break
+        reached_cutoff = False
+        for p in batch:
+            updated_at = p.get("updated_at")
+            if updated_at and dt.datetime.fromisoformat(updated_at.replace("Z", "+00:00")) < cutoff:
+                reached_cutoff = True
+                break
+            if not jules_policy.is_jules(p["user"]["login"]) or not p.get("closed_at"):
+                continue
+            if dt.datetime.fromisoformat(p["closed_at"].replace("Z", "+00:00")) < cutoff:
+                continue
+            closed_prs.append(shape(p))
+        if reached_cutoff or len(batch) < 100:
+            break
 
     decision = jules_policy.triage(
         {"number": PR_NUMBER, "title": pr["title"], "files": files},
@@ -126,6 +137,8 @@ def triage_dependabot(pr, files):
 
 
 def main():
+    if not REPO or not PR_NUMBER:
+        raise SystemExit("REPO and PR_NUMBER environment variables must be set")
     pr = gh.get(f"/repos/{REPO}/pulls/{PR_NUMBER}")
     author = pr["user"]["login"]
     if pr["state"] != "open":

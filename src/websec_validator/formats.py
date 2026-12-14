@@ -149,9 +149,20 @@ def to_sarif(ledger: dict, facts: dict | None = None, tool_version: str = "0") -
         if radius:
             msg += f"\n\nBlast radius: {radius} module(s) transitively depend on this code (graph-derived)."
 
+        from pathlib import Path as _Path
+        from urllib.parse import quote as _quote
+        raw_target = (facts or {}).get("target", "")
+        _target_path = None
+        if isinstance(raw_target, str) and raw_target and _Path(raw_target).is_absolute():
+            try:
+                _target_path = _Path(raw_target).resolve()
+            except OSError:
+                _target_path = None
+        level = _SARIF_LEVEL.get(f.get("severity", "LOW"), "note")
         result = {
             "ruleId": rid,
-            "level": _SARIF_LEVEL.get(f.get("severity", "LOW"), "note"),
+            "level": level,
+            **({"kind": "informational"} if level == "none" else {}),
             "message": {"text": msg},
             "partialFingerprints": {"websecFingerprintV2": fingerprint(f),
                                     "websecFingerprintV1": legacy_fingerprint(f)},
@@ -179,9 +190,17 @@ def to_sarif(ledger: dict, facts: dict | None = None, tool_version: str = "0") -
         if isinstance(f.get("line"), int) and not isinstance(f["line"], bool) and f["line"] > 0:
             region["startLine"] = f["line"]
         if _is_pathlike(path):
+            rel_path = path.replace("\\", "/")
+            if _target_path is not None:
+                try:
+                    p_obj = _Path(path)
+                    if p_obj.is_absolute():
+                        rel_path = p_obj.resolve().relative_to(_target_path).as_posix()
+                except (OSError, ValueError):
+                    pass
             result["locations"] = [{
                 "physicalLocation": {
-                    "artifactLocation": {"uri": path.replace("\\", "/")},
+                    "artifactLocation": {"uri": _quote(rel_path, safe="/:")},
                     "region": region,
                 }
             }]
@@ -261,7 +280,7 @@ def to_sarif(ledger: dict, facts: dict | None = None, tool_version: str = "0") -
                 "by_severity": ledger.get("by_severity", {}),
                 "coverage": ledger.get("coverage", facts.get("coverage")),
             },
-            "invocations": [{"executionSuccessful": (ledger.get("coverage") or facts.get("coverage") or {}).get("execution_complete", False)}],
+            "invocations": [{"executionSuccessful": bool((ledger.get("coverage") or facts.get("coverage") or {}).get("execution_complete", False))}],
             "results": results,
         }],
     }
@@ -299,6 +318,10 @@ def to_json(ledger: dict, facts: dict | None = None, tool_version: str = "0", ts
         "coverage": ledger.get("coverage", facts.get("coverage")),
         "findings": ledger.get("findings", []),
     }
+    if ledger.get("gate"):
+        envelope["gate"] = ledger["gate"]
+    if ledger.get("baseline_diff"):
+        envelope["baseline"] = ledger["baseline_diff"]
     if run:
         # #245: where THIS run's artifacts are. `latest/` only ever points at a completed run, so a
         # consumer of a partial run must not read it; `partial/` points at the newest partial one.

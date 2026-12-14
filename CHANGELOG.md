@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Committable compact baseline (`websec baseline write`)**: projects a `findings-ledger.json` into a deterministic, sorted, evidence-free `websec.baseline.json` stamped with tool version, ruleset digest, and known rules/classes; `--baseline` accepts both full ledgers and compact baselines, and reports ruleset mismatches plus newly added-rule findings (#279).
+- **GitHub Action parity and step summary**: added `diff`, `sbom`, and `sarif-import` inputs to `action.yml` / `scripts/run-action.py`, added `websec-summary.md` (`summary-markdown` output) for `$GITHUB_STEP_SUMMARY`, exposed `gate`/`baseline` summary fields on the JSON envelope, and documented no-Docker/no-`git` commit tarball installation (#280).
+- Additive detections across existing extractors (keeping extractor count at 22 and sink class count at 17):
+  - Disabled TLS certificate verification (`tls-verification`) in `transport_security.py` (`NODE_TLS_REJECT_UNAUTHORIZED=0`, Node `rejectUnauthorized: false`, Go `InsecureSkipVerify: true`, Python `requests`/`httpx`/`aiohttp` `verify=False` and `ssl._create_unverified_context`, scoping away `jwt.decode(..., verify=False)`).
+  - Prisma `$queryRawUnsafe`/`$executeRawUnsafe` and Drizzle `sql.raw` with non-static arguments under `sql-injection` in `surface.py`.
+  - Next.js `'use server'` exported async Server Actions (`POST` `/_actions/...`) in `routes.py` fallback discovery, honoring test/script/exclude/skip filters.
+
+### Security
+
+- Hardened git, scanner, output, probe, hook, and MCP path/process boundaries: fixed git flag/config injection and `-z` NUL path parsing; enforced symlink/`O_NOFOLLOW`/containment checks on outputs, hook installers, `init-scope`, and offline intelligence caches; restricted dynamic targets and redirects to validated HTTP/HTTPS localhost/explicit-flag URLs with bounded response reads; blocked `curl` `-g` and `@file` reads in probe templates; bound `.local` hostnames in MCP HTTP transport and sanitized SARIF/testplan outputs.
+- Hardened `registry.py` and `.github/` automation scripts against proxy-env leakage, unbounded reads/pagination, negative diff-ref injection, truncated PR file comparisons, and missing timeouts.
+
+### Fixed
+
+- Resolved all four circular import cycles (`ARC002`) via leaf modules (`extractors/_catalog.py`, `_ignore_match.py`, `_hooks_store.py`, `fixprompt._data`) and broke linear/quadratic recursion and ReDoS risks across `llm_security.py`, `sql_flow.py`, `django_urls.py`, `surface.py`, `syntax.py`, `assigned_flow.py`, `jvm.py`, and `apex.py`.
+- Fixed scanner normalization, gate/agent-hook aggregation, SARIF URI/level compliance, Checkov skip-path regexes, OpenGrep fallback invocation, dependency/authz/IAC/routes/transport/PII extractor edge cases, and half-wired integrations across `probes.py`, `dast_predict.py`, `dast_ingest.py`, `testplan.py`, `attest.py`, `feedback.py`, and `mcp_server.py`.
+- Cleaned up leaked temporary directories across test modules and resolved `SPK014` spec cross-reference lint warning.
+
 ## [0.26.0] — 2026-12-01
 
 ### Added

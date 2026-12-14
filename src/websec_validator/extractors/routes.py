@@ -25,10 +25,11 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .base import SKIP_DIRS, Extractor, RepoContext, is_test_file, path_in_skip_dir, role_path
+from .base import SKIP_DIRS, Extractor, RepoContext, is_script_file, is_test_file, path_in_skip_dir, role_path
 from .profiles import service_for
 from .django_urls import analyze as analyze_django_urls
 from .connexion_routes import analyze as analyze_connexion
+from .syntax import without_comments
 from .trpc_routes import analyze as analyze_trpc
 
 
@@ -165,9 +166,9 @@ def _looks_nonserver_route(code_path: str, ctx) -> bool:
         return True                                  # _redirects / public/ / *.toml — hosting config
     if is_client_file(rel):
         return True                                  # .tsx/.jsx / components / 'use client'
-    p = _P(code_path)
+    p = _P(code_path) if _P(code_path).is_absolute() else ctx.root / code_path
     try:
-        text = ctx.text(p) if p.exists() else ""
+        text = ctx.text(p) if ctx.exists(p) else ""
     except Exception:
         text = ""
     # a file that makes OUTBOUND client calls, defines NO server route, and imports NO server framework
@@ -217,7 +218,8 @@ def _noir_scan(root: Path, extra_excludes: list | None = None, status: dict | No
             ["noir", "scan", str(root), "-f", "json", "-o", str(out),
              "--exclude-path", excl, "--no-log", "--no-color"],
             capture_output=True, text=True, timeout=NOIR_TIMEOUT, stdin=subprocess.DEVNULL)
-        raw = out.read_text() if out.exists() else ""
+        from .base import read_artifact
+        raw = read_artifact(out) if out.exists() else ""
         if not raw.strip():
             if proc.returncode != 0:
                 detail = _first_line(proc.stderr) or _first_line(proc.stdout) or "no output"
@@ -453,7 +455,8 @@ def _resolve_sam_handler(ctx: RepoContext, tdir: str, codeuri: str, handler: str
     prefixes = [_pp.join(tdir, codeuri) if codeuri else tdir, tdir, codeuri, ""]
     for pre in prefixes:
         for mod2 in (mod, mod.replace("dist/", "src/"), mod.replace("build/", "src/"), mod.replace("dist/", "")):
-            base = _pp.normpath(_pp.join(pre, mod2)).lstrip("./") if pre else _pp.normpath(mod2).lstrip("./")
+            joined = _pp.join(pre, mod2) if pre else mod2
+            base = _pp.normpath(joined).removeprefix("./")
             for ext in _HANDLER_EXTS:
                 if base + ext in relset:
                     return base + ext
@@ -539,6 +542,44 @@ def _fallback(ctx: RepoContext) -> list:
     return out
 
 
+_NEXT_SERVER_DIRECTIVE = re.compile(r"^\s*(['\"])use server\1\s*;?")
+_NEXT_CLIENT_DIRECTIVE = re.compile(r"^\s*(['\"])use client\1\s*;?")
+_NEXT_ACTION_EXPORT = re.compile(
+    r"export\s+(?:async\s+function\s+([A-Za-z_$][\w$]*)\s*\(|"
+    r"(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*async\s*(?:\(|[A-Za-z_$][\w$]*\s*=>))")
+_NEXT_ACTION_SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".mjs"}
+
+
+def _next_server_actions(ctx: RepoContext) -> list:
+    """Discover Next.js `'use server'` module exported async Server Actions (POST endpoints)."""
+    rows = []
+    excludes = getattr(ctx, "excludes", None)
+    for p, rel, text in ctx.iter_code():
+        if p.suffix.lower() not in _NEXT_ACTION_SUFFIXES:
+            continue
+        if is_test_file(rel) or is_script_file(rel):
+            continue
+        if excludes and ctx._excluded(rel):
+            continue
+        if _in_skip_dir(rel, ctx.root):
+            continue
+        code = without_comments(text, p.suffix.lower())
+        if _NEXT_CLIENT_DIRECTIVE.match(code) or not _NEXT_SERVER_DIRECTIVE.match(code):
+            continue
+        stem = re.sub(r"\.(?:[tj]sx?|mjs)$", "", rel.replace("\\", "/"))
+        stem = re.sub(r"^(?:src/)?(?:app|pages)/", "", stem).strip("/")
+        seen: set[str] = set()
+        for m in _NEXT_ACTION_EXPORT.finditer(code):
+            name = m.group(1) or m.group(2)
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            action_path = f"/_actions/{stem}/{name}" if stem else f"/_actions/{name}"
+            rows.append({"method": "POST", "path": action_path, "params": [],
+                         "technology": "js_nextjs", "code_path": rel, "source": "next-server-action"})
+    return rows
+
+
 def _fallback_next_app_router(ctx: RepoContext) -> list:
     rows = []
     # Handler exports in ALL Next App Router styles: `export async function GET`, `export const GET =`,
@@ -548,8 +589,13 @@ def _fallback_next_app_router(ctx: RepoContext) -> list:
     method_rx = re.compile(r"export\s+(?:async\s+)?(?:function\s+|const\s+|let\s+)(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b")
     destructured_rx = re.compile(r"export\s+const\s*\{\s*([^}]*)\}\s*=")
     verb_word = re.compile(r"\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b")
+    excludes = getattr(ctx, "excludes", None)
     for p in ctx.glob("**/route.ts") + ctx.glob("**/route.js") + ctx.glob("**/route.tsx"):
         rel = ctx.rel(p)
+        if is_test_file(rel) or is_script_file(rel) or _in_skip_dir(rel, ctx.root):
+            continue
+        if excludes and ctx._excluded(rel):
+            continue
         m = re.search(r"(?:^|/)(?:src/)?(?:app|pages)/(.*)/route\.[tj]sx?$", rel)
         if not m:
             continue
@@ -570,6 +616,7 @@ def _fallback_next_app_router(ctx: RepoContext) -> list:
         for verb in sorted(verbs):
             rows.append({"method": verb, "path": path, "params": [],
                          "technology": "js_nextjs", "code_path": rel, "source": "fallback"})
+    rows.extend(_next_server_actions(ctx))
     return rows
 
 
@@ -653,23 +700,6 @@ class RoutesExtractor(Extractor):
         else:                                      # noir absent
             routes, spec_derived = _fallback(ctx), []
             engine = "regex-fallback (install OWASP Noir for full coverage: brew install noir)"
-        # honor user --exclude against route code_paths too (Noir's own --exclude-path glob is
-        # unreliable for bare dir names; this guarantees `--exclude <path>` drops those routes).
-        if getattr(ctx, "excludes", None):
-            routes = [r for r in routes if not ctx._excluded(r.get("code_path", ""))]
-        # Noir doesn't honor SKIP_DIRS — drop any route it found under build output / deps /
-        # nested worktrees (e.g. .claude/worktrees/* doubling the whole app). Pass ctx.root so
-        # SKIP_DIRS is matched RELATIVE to the scan root (a skip-named ANCESTOR must not nuke
-        # the whole route list).
-        routes = [r for r in routes if not _in_skip_dir(r.get("code_path", ""), ctx.root)]
-        # Drop routes that actually live in FRONTEND API-client code / static hosting config (Noir
-        # can't tell a React axios client from a server handler in a combined frontend+backend repo).
-        _client_routes = [r for r in routes if _looks_nonserver_route(r.get("code_path", ""), ctx)]
-        _client_excluded = len(_client_routes)
-        if _client_routes:
-            _cr = {id(r) for r in _client_routes}
-            routes = [r for r in routes if id(r) not in _cr]
-
         # P1: when NOIR produced the routes, SUPPLEMENT with the generic router-call heuristic — Noir
         # collapses hand-rolled routers (itty/Hono/Workers) to ~1 endpoint, so without this the entire
         # dynamic half no-ops. (The fallback path already includes the heuristic.) Dedupe on (method,path).
@@ -686,6 +716,25 @@ class RoutesExtractor(Extractor):
                 if k not in existing:
                     existing.add(k)
                     routes.append(r)
+
+        # honor user --exclude against route code_paths too (Noir's own --exclude-path glob is
+        # unreliable for bare dir names; this guarantees `--exclude <path>` drops those routes).
+        if getattr(ctx, "excludes", None):
+            routes = [r for r in routes if not ctx._excluded(r.get("code_path", ""))]
+        # Noir doesn't honor SKIP_DIRS — drop any route it found under build output / deps /
+        # nested worktrees (e.g. .claude/worktrees/* doubling the whole app). Pass ctx.root so
+        # SKIP_DIRS is matched RELATIVE to the scan root (a skip-named ANCESTOR must not nuke
+        # the whole route list).
+        routes = [r for r in routes if not _in_skip_dir(r.get("code_path", ""), ctx.root)]
+        # Drop routes that actually live in FRONTEND API-client code / static hosting config (Noir
+        # can't tell a React axios client from a server handler in a combined frontend+backend repo).
+        _client_routes = [r for r in routes
+                          if r.get("source") != "next-server-action"
+                          and _looks_nonserver_route(r.get("code_path", ""), ctx)]
+        _client_excluded = len(_client_routes)
+        if _client_routes:
+            _cr = {id(r) for r in _client_routes}
+            routes = [r for r in routes if id(r) not in _cr]
 
         # Supabase Edge Functions (Deno.serve) — synthesize /functions/v1/<name> routes in EVERY
         # engine path (noir-found, noir-zero, noir-absent), since none of them model Deno.serve.
@@ -704,6 +753,7 @@ class RoutesExtractor(Extractor):
         # engines above model template.yaml). Deduped on (method, path); a Function-URL AuthType is kept.
         sam_existing = {_route_key(ctx, r) for r in routes}
         sam_public = 0
+        sam_added = 0
         for r in _sam_routes(ctx):
             if getattr(ctx, "excludes", None) and ctx._excluded(r.get("code_path", "")):
                 continue
@@ -712,10 +762,11 @@ class RoutesExtractor(Extractor):
                 continue
             sam_existing.add(k)
             routes.append(r)
+            sam_added += 1
             if str(r.get("sam_auth_type", "")).upper() == "NONE":
                 sam_public += 1
-            if engine.startswith(("noir (0 routes)", "regex-fallback")):
-                engine += " + aws-sam"
+        if sam_added and engine.startswith(("noir (0 routes)", "regex-fallback")):
+            engine += " + aws-sam"
 
         # Raw non-framework HTTP servers (node:http createServer / Bun.serve / python http.server) —
         # invisible to Noir + the framework regexes. Raw routes carry method "ANY", so dedup on PATH
@@ -733,8 +784,8 @@ class RoutesExtractor(Extractor):
             raw_existing_paths.add(raw_key)
             routes.append(r)
             raw_server_count += 1
-            if engine.startswith(("noir (0 routes)", "regex-fallback")):
-                engine += " + raw-server"
+        if raw_server_count and engine.startswith(("noir (0 routes)", "regex-fallback")):
+            engine += " + raw-server"
 
         existing = {_route_key(ctx, r) for r in routes}
         connexion = analyze_connexion(ctx)

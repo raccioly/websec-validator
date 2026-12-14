@@ -44,6 +44,8 @@ _VERIFY: dict = {
                         "the Content-Type must not be browser-executable for uploaded content.",
     "subresource-integrity": "load the page and inspect the tag — the external resource must carry an "
                              "`integrity=` hash and `crossorigin`, pinned to an exact version.",
+    "tls-verification": "verify against an untrusted/self-signed TLS peer that certificate validation "
+                        "rejects the handshake rather than succeeding.",
     "timing-unsafe-compare": "add a unit test asserting the comparison uses a constant-time primitive "
                              "(crypto.timingSafeEqual / hmac.compare_digest) on equal-length inputs; a "
                              "short-circuiting `==` on a secret must fail it.",
@@ -61,6 +63,11 @@ def _quoted(value) -> str:
     """Single-line JSON with Markdown/HTML delimiters escaped; data cannot close its container."""
     return (json.dumps(value, ensure_ascii=True).replace("`", "\\u0060")
             .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
+
+
+def _data(value):
+    """Single-line quoted evidence; Markdown syntax stays inside a code span."""
+    return "`" + _quoted(value).replace("|", "\\u007c") + "`"
 
 
 def build(ledger: dict, limit: int = 12) -> list:
@@ -176,6 +183,7 @@ _HUMAN_REASONS: dict = {
     "client-side-entitlement": "moving an entitlement check server-side changes the product's trust boundary",
     "overclaimed-control": "the claim must be reconciled with the control that actually exists",
     "csrf": "the correct token/SameSite strategy depends on the session and deployment model",
+    "tls-verification": "disabling certificate verification may indicate an internal/self-signed CA that requires explicit CA bundle configuration",
     "cswsh": "the WebSocket origin policy is a deployment decision",
     # Out-of-band: the fix is not, or not only, an edit to this repository.
     "secret": "the credential must be ROTATED at the provider; git history still holds it",

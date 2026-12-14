@@ -13,6 +13,8 @@ set -euo pipefail
 
 CACHE_DIR="${WEBSEC_ENRICH_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/websec}"
 mkdir -p "$CACHE_DIR"
+TMP_DIR="$(mktemp -d "${CACHE_DIR}/.refresh.XXXXXX")"
+trap 'rm -rf "$TMP_DIR"' EXIT
 
 EPSS_URL="https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
 KEV_URL="https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
@@ -20,21 +22,21 @@ KEV_URL="https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerab
 echo "websec: refreshing EPSS + KEV cache → $CACHE_DIR"
 
 # --- EPSS (gzipped CSV; header lines begin with '#model_version', then a 'cve,epss,percentile' row) ---
-if curl -fsSL "$EPSS_URL" -o "$CACHE_DIR/epss.csv.gz"; then
-  gunzip -f "$CACHE_DIR/epss.csv.gz"     # → epss.csv
+if curl --proto '=https' --tlsv1.2 -fsSL --connect-timeout 15 --max-time 120 "$EPSS_URL" -o "$TMP_DIR/epss.csv.gz" \
+    && gunzip -c "$TMP_DIR/epss.csv.gz" > "$TMP_DIR/epss.csv"; then
+  mv -f "$TMP_DIR/epss.csv" "$CACHE_DIR/epss.csv"
   epss_rows=$(grep -c '^CVE-' "$CACHE_DIR/epss.csv" || true)
   echo "  EPSS:  $epss_rows CVEs  ($CACHE_DIR/epss.csv)"
 else
-  echo "  EPSS:  download FAILED (leaving any existing cache in place)" >&2
+  echo "  EPSS:  download/decompress FAILED (leaving any existing cache in place)" >&2
 fi
 
 # --- CISA KEV (JSON) ---
-if curl -fsSL "$KEV_URL" -o "$CACHE_DIR/kev.json.tmp"; then
-  mv "$CACHE_DIR/kev.json.tmp" "$CACHE_DIR/kev.json"
+if curl --proto '=https' --tlsv1.2 -fsSL --connect-timeout 15 --max-time 120 "$KEV_URL" -o "$TMP_DIR/kev.json"; then
+  mv -f "$TMP_DIR/kev.json" "$CACHE_DIR/kev.json"
   kev_n=$(grep -c '"cveID"' "$CACHE_DIR/kev.json" || true)
   echo "  KEV:   $kev_n known-exploited CVEs  ($CACHE_DIR/kev.json)"
 else
-  rm -f "$CACHE_DIR/kev.json.tmp"
   echo "  KEV:   download FAILED (leaving any existing cache in place)" >&2
 fi
 

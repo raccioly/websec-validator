@@ -10,7 +10,8 @@ chain + standards citations + calibrated confidence) without being rebuilt.
 from __future__ import annotations
 from . import coverage
 
-from .briefing import _bullets, _section, _data
+from .briefing import _bullets, _section
+from .fixprompt import _data
 
 
 def render(facts: dict, scanners: dict, scan_results: list, unified: dict | None,
@@ -37,7 +38,7 @@ def render(facts: dict, scanners: dict, scan_results: list, unified: dict | None
 
     sinks = ", ".join(f"{k} ({n})" for k, n in surface.get("sink_counts", {}).items()) or "none"
 
-    if ledger and ledger.get("findings"):
+    if ledger is not None:
         _ll = []
         for f in ledger["findings"][:60]:
             standards = f.get("standards") or {}
@@ -66,18 +67,18 @@ def render(facts: dict, scanners: dict, scan_results: list, unified: dict | None
             if f.get("in_tree") is False:
                 seen = f.get("commit_short") or f.get("commit") or ""
                 prov = ("  \n  ⏳ **in-tree: false** — not in the working tree"
-                        + (f"; last seen in commit `{_data(seen)}`" if seen else "")
+                        + (f"; last seen in commit {_data(seen)}" if seen else "")
                         + (f" ({_data(f['commit_date'])})" if f.get("commit_date") else "")
                         + ". The blob is still fetchable from the repo: **rotate the credential** — "
                           "deleting the file did not un-leak it.")
             elif f.get("in_tree") is True:
                 prov = "  \n  📄 in-tree: true — present in the working tree right now."
             basis = f"  \n  _confidence basis:_ {_data(f['confidence_basis'])}" if f.get("confidence_basis") else ""
-            ident = f"  \n  _id:_ `{_data(f.get('instance_id'))}`" if f.get("instance_id") else ""
+            ident = f"  \n  _id:_ {_data(f.get('instance_id'))}" if f.get("instance_id") else ""
             _ll.append(f"- **[{f['severity']}/{f['confidence']}]** {_data(f['title'])}  \n"
                        f"  {_data(f['location'])} · evidence: {chain} · {cwe}{api}{calstr}{graphstr}{prov}{basis}{ident}  \n"
                        f"  _fix:_ {_data(f['remediation'])}")
-        ledger_block = "\n".join(_ll)
+        ledger_block = "\n".join(_ll) or "_(no active findings in ledger)_"
         ledger_hdr = (f"**{ledger['total']} findings** · {ledger['by_severity']} · "
                       f"confidence {ledger['by_confidence']}"
                       + (f" · {ledger['suppressed']} suppressed" if ledger.get('suppressed') else "")
@@ -95,13 +96,13 @@ def render(facts: dict, scanners: dict, scan_results: list, unified: dict | None
         for c in ledger["clusters"]:
             sites = c.get("sites", [])
             shown = "\n".join(
-                f"    - `{_data(x.get('location'))}`" + (f":{x['line']}" if x.get("line") else "")
-                + (f"  _(id `{_data(x.get('instance_id'))}`)_" if x.get("instance_id") else "")
+                f"    - {_data(x.get('location'))}" + (f":{x['line']}" if x.get("line") else "")
+                + (f"  _(id {_data(x.get('instance_id'))})_" if x.get("instance_id") else "")
                 for x in sites[:8])
             more = (f"\n    - _…and {len(sites) - 8} more site(s) — full list in `findings-ledger.json`_"
                     if len(sites) > 8 else "")
             _cl.append(f"- **[{c['severity']}/{c.get('confidence')}]** {_data(c['title'])}  \n"
-                       f"  `{c['cluster_id']}` · {c['site_count']} site(s) · rule `{_data(c.get('rule'))}`  \n"
+                       f"  `{c['cluster_id']}` · {c['site_count']} site(s) · rule {_data(c.get('rule'))}  \n"
                        f"  _fix:_ {_data(c.get('remediation'))}\n{shown}{more}")
         cluster_block = (
             "\n## 1a. Clustered view — "

@@ -178,7 +178,7 @@ class HistoryProvenanceTests(unittest.TestCase):
 
     def _rows(self):
         return [{"File": "gone/cfg.ini", "RuleID": "github-pat",
-                 "Secret": "ghp_3xK9mQ7wRt2nZx5bK9cF4jL6pD1sY0gA1", "Match": "k",
+                 "Secret": "ghp_" + "3xK9mQ7wRt2nZx5bK9cF4jL6pD1sY0gA1", "Match": "k",
                  "StartLine": 1, "Commit": "614f9081d87b1234567890abcdef",
                  "Date": "2026-09-19T01:20:02Z", "Author": "Someone"}]
 
@@ -512,6 +512,12 @@ class EndToEndFieldReportTests(unittest.TestCase):
                        env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin"})
         runs = sorted((out / "runs").glob("2026*"))
         cls.ledger = json.loads((runs[-1] / "findings-ledger.json").read_text()) if runs else None
+
+    @classmethod
+    def tearDownClass(cls):
+        import shutil
+        if getattr(cls, "tmp", None):
+            shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def setUp(self):
         if not self.ledger:

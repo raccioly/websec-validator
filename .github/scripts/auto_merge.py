@@ -25,8 +25,8 @@ import gh            # noqa: E402
 import jules_policy  # noqa: E402
 import triage        # noqa: E402
 
-REPO = os.environ["REPO"]
-HEAD_SHA = os.environ["HEAD_SHA"]
+REPO = os.environ.get("REPO", "")
+HEAD_SHA = os.environ.get("HEAD_SHA", "")
 ALLOWED_BOTS = {"dependabot[bot]", "google-labs-jules[bot]"}
 HOLD_LABEL = "needs-human"
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -58,7 +58,8 @@ def check_state(sha):
 
     # Anything else red on this SHA blocks too — a bot must not merge past a failing extra check.
     for name, r in by_name.items():
-        if r.get("status") == "completed" and r.get("conclusion") in ("failure", "timed_out", "cancelled"):
+        if r.get("status") == "completed" and r.get("conclusion") in (
+                "failure", "timed_out", "cancelled", "action_required", "startup_failure"):
             return False, f"{name} concluded {r.get('conclusion')}"
     return True, f"{len(REQUIRED)} required check(s) green"
 
@@ -78,6 +79,8 @@ def already_commented(pr_number, marker):
 
 
 def main():
+    if not REPO or not HEAD_SHA:
+        raise SystemExit("REPO and HEAD_SHA environment variables must be set")
     pulls = gh.get(f"/repos/{REPO}/commits/{HEAD_SHA}/pulls") or []
     if not pulls:
         print(f"no PR associated with {HEAD_SHA}")
@@ -120,6 +123,10 @@ def main():
             continue
         comparison = gh.get(f"/repos/{REPO}/compare/{base_sha}...{HEAD_SHA}")
         files = comparison.get("files", []) if isinstance(comparison, dict) else []
+        changed_files = pr.get("changed_files")
+        if (isinstance(changed_files, int) and changed_files > len(files)) or len(files) >= 300:
+            print("  hold: comparison file list may be truncated (>300 files or mismatched count)")
+            continue
         verdict, reason = triage.verdict(author, pr["title"], files)
         print(f"  verdict: {verdict} — {reason}")
 

@@ -213,14 +213,21 @@ def _block_content() -> str:
 
 
 def _resolve_root(project_dir: Path, user: bool) -> Path:
-    return Path.home() if user else project_dir.resolve()
+    return Path.home().resolve() if user else project_dir.resolve()
 
 
 def _dest(host: str, project_dir: Path, user: bool) -> Path:
     cfg = HOSTS[host]
     root = _resolve_root(project_dir, user)
     rel = cfg.user_path if user else cfg.project_path
-    dest = (root / rel).resolve()
+    candidate = root / rel
+    # Reject symlinks along the path inside root before resolving, so symlinks cannot redirect writes.
+    cur = root
+    for part in Path(rel).parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f"refusing symlink in destination path: {cur}")
+    dest = candidate.resolve()
     # Path-safety: the destination must stay inside the intended tree. A crafted host entry or a
     # symlinked parent could otherwise escape; refuse rather than write outside root.
     if root not in dest.parents and dest != root:
@@ -317,15 +324,18 @@ def install(host: str, *, project_dir: Path | None = None, user: bool = False,
             return f"removed {cfg.label} skill: {dest}"
         stripped = _strip_block(existing)
         if stripped:
-            dest.write_bytes(stripped.encode("utf-8"))
+            from .output import write_bytes
+            root = _resolve_root(project_dir, user)
+            write_bytes(root, cfg.user_path if user else cfg.project_path, stripped.encode("utf-8"))
             return f"removed websec-validator block from {dest}"
         dest.unlink()
         return f"removed websec-validator block from {dest} (file was empty, deleted)"
 
     updated = (_skill_content(host) if cfg.style == "skill"
                else _upsert_block(existing or "", _block_content()))
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(updated.encode("utf-8"))
+    from .output import write_bytes
+    root = _resolve_root(project_dir, user)
+    write_bytes(root, cfg.user_path if user else cfg.project_path, updated.encode("utf-8"))
     if cfg.style == "skill":
         return f"installed {cfg.label} skill ({scope}): {dest}"
     verb = "updated" if span else "wrote"
@@ -337,12 +347,13 @@ def status(project_dir: Path | None = None, user: bool = False) -> str:
     project_dir = (project_dir or Path(".")).resolve()
     lines = [f"websec-validator {__version__} — install status ({'user' if user else 'project'} scope)"]
     for host, cfg in HOSTS.items():
-        dest = _dest(host, project_dir, user)
         try:
+            dest = _dest(host, project_dir, user)
             existing = _existing(dest)
             present = existing is not None and (_owned_skill(existing, host) if cfg.style == "skill"
                                                 else _block_span(existing) is not None)
         except ValueError:
+            dest = _resolve_root(project_dir, user) / (cfg.user_path if user else cfg.project_path)
             present = False
         mark = "✓" if present else "·"
         lines.append(f"  {mark} {host:<8} {cfg.label:<20} {dest}")

@@ -19,7 +19,19 @@ inputs:
     required: false
     default: ""
   baseline:
-    description: "Optional prior findings-ledger.json — gate only on findings NEW since this baseline."
+    description: "Optional prior findings-ledger.json or compact websec.baseline.json — gate only on new/changed/reopened findings."
+    required: false
+    default: ""
+  diff:
+    description: "Optional git ref for PR diff scoping (e.g. origin/main) — passed to --diff."
+    required: false
+    default: ""
+  sbom:
+    description: "Optional SBOM format (cyclonedx or spdx) — passed to --sbom."
+    required: false
+    default: ""
+  sarif-import:
+    description: "Optional comma-separated offline SARIF 2.1.0 report paths (max 8) — passed to --sarif."
     required: false
     default: ""
   upload-sarif:
@@ -32,9 +44,11 @@ inputs:
     default: "websec-out"
   require-complete:
     description: "Fail incomplete requested checks even in report-only mode."
+    required: false
     default: "true"
   scanners:
     description: "Comma-separated explicitly required scanners; requires scan=true."
+    required: false
     default: ""
 
 outputs:
@@ -50,6 +64,9 @@ outputs:
   exit-code:
     description: "Exact `websec run` exit code: 0 clean, 1 gating findings (fail-on/baseline), 2 usage or configuration error, 3 incomplete execution. Empty if the run's artifacts could not be selected."
     value: ${{ steps.scan.outputs.exit_code }}
+  summary-markdown:
+    description: "Path to websec-summary.md written in this run folder (counts by severity, baseline delta, gate verdict/exit code, coverage gaps, and run directory)."
+    value: ${{ steps.scan.outputs.summary_markdown }}
 
 runs:
   using: "composite"
@@ -75,6 +92,9 @@ runs:
         WEBSEC_INPUT_SCAN: ${{ inputs.scan }}
         WEBSEC_INPUT_FAIL_ON: ${{ inputs.fail-on }}
         WEBSEC_INPUT_BASELINE: ${{ inputs.baseline }}
+        WEBSEC_INPUT_DIFF: ${{ inputs.diff }}
+        WEBSEC_INPUT_SBOM: ${{ inputs.sbom }}
+        WEBSEC_INPUT_SARIF_IMPORT: ${{ inputs.sarif-import }}
         WEBSEC_INPUT_REQUIRE_COMPLETE: ${{ inputs.require-complete }}
         WEBSEC_INPUT_SCANNERS: ${{ inputs.scanners }}
       run: python -I "$WEBSEC_ACTION_PATH/scripts/run-action.py"

@@ -61,4 +61,4 @@ for cand in "${CANDS[@]}"; do
   done
 done
 echo "summary: $fails definitive SSRF · $warns suspicious (review)"
-exit "$fails"
+exit $((fails > 0 ? 1 : 0))

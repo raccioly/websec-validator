@@ -47,4 +47,4 @@ print(' | '.join(out)) if out else print('')
   fi
 done
 echo "summary: $leaks endpoint(s) leaked a phone/email VALUE to a non-privileged caller (verify each is real PII)"
-exit "$leaks"
+exit $((leaks > 0 ? 1 : 0))

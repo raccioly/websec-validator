@@ -129,12 +129,24 @@ def predict(facts: dict, ledger: dict | None) -> dict:
 
     # a GraphQL surface with introspection on is predictable straight from facts, even with no finding
     gq = facts.get("graphql", {}) or {}
-    if gq.get("present") and gq.get("introspection_enabled") and \
+    introspection_on = bool(gq.get("introspection_enabled")) or str(gq.get("introspection", "")).lower() in {
+        "likely-enabled", "enabled", "reachable", "appsync-reachable", "on"
+    }
+    if gq.get("present") and introspection_on and \
             not any(r["attack_class"] == "graphql" for r in predicted.values()):
         s, a, i, w = _DAST_MAP["graphql"]
+        ep = gq.get("endpoint")
+        if not ep:
+            eps_list = gq.get("endpoints") or []
+            for item in eps_list:
+                parts = str(item).strip().split(None, 1)
+                if len(parts) == 2 and parts[1].startswith("/"):
+                    ep = parts[1]
+                    break
+            ep = ep or (str(eps_list[0]) if eps_list else "(graphql endpoint)")
         predicted[(s, a, i)] = {"scanner": s, "alert": a, "alert_id": i, "why": w,
                                 "attack_class": "graphql",
-                                "sources": [gq.get("endpoint", "(graphql endpoint)")],
+                                "sources": [ep],
                                 "severity": "MEDIUM"}
 
     pred = sorted(predicted.values(), key=lambda r: (r["scanner"], r["alert"]))

@@ -62,11 +62,11 @@ def require(*names: str) -> None:
 def curl(method: str, url: str, headers=None, body=None, timeout: int = 20):
     """Returns (status_code, body_text). Never raises on HTTP errors."""
     guard_request(method, url)
-    cmd = ["curl", "-q", "--noproxy", "*", "--proto", "=http,https", "-s", "-X", method, "--url", url, "-w", "\nHTTP_CODE:%{http_code}",
+    cmd = ["curl", "-q", "-g", "--noproxy", "*", "--proto", "=http,https", "-s", "-X", method, "--url", url, "-w", "\nHTTP_CODE:%{http_code}",
            "--max-time", str(timeout)] + (headers or [])
     if body is not None:
         cmd += ["-H", "content-type: application/json", "-d", json.dumps(body)]
-    out = subprocess.run(cmd, capture_output=True, text=True).stdout
+    out = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
     code = int(out.split("HTTP_CODE:")[-1].strip()) if "HTTP_CODE:" in out else 0
     return code, out.split("\nHTTP_CODE:")[0]
 
@@ -133,6 +133,8 @@ def shell_curl(args: list[str]) -> int:
             options.extend((arg, value))
             if arg in {"-X", "--request"}:
                 method, explicit = value, True
+            if arg in {"-H", "--header", "-d", "--data", "--data-raw", "--data-binary"} and value.startswith("@"):
+                raise ValueError("reading local files with @ is disallowed in draft probes")
             if arg in {"-d", "--data", "--data-raw", "--data-binary", "-F", "--form"}:
                 body = True
             i += 2
@@ -152,10 +154,10 @@ def shell_curl(args: list[str]) -> int:
         method = "POST"
     for url in urls:
         guard_request(method, url)
-    command = ["curl", "-q", "--noproxy", "*", "--proto", "=http,https", *options]
+    command = ["curl", "-q", "-g", "--noproxy", "*", "--proto", "=http,https", *options]
     for url in urls:
         command.extend(("--url", url))
-    return subprocess.run(command).returncode
+    return subprocess.run(command, stdin=subprocess.DEVNULL).returncode
 
 
 if __name__ == "__main__":
