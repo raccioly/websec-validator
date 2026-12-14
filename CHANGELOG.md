@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.27.0] — 2026-12-14
+
 ### Added
 
 - **Committable compact baseline (`websec baseline write`)**: projects a `findings-ledger.json` into a deterministic, sorted, evidence-free `websec.baseline.json` stamped with tool version, ruleset digest, and known rules/classes; `--baseline` accepts both full ledgers and compact baselines, and reports ruleset mismatches plus newly added-rule findings (#279).
@@ -2241,7 +2243,8 @@ The initial public line. Highlights across 0.2.1–0.2.9:
 ### Fixed
 - Scanner-contamination and rate-limit fixes (agent-wallet dogfood).
 
-[Unreleased]: https://github.com/raccioly/websec-validator/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/raccioly/websec-validator/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/raccioly/websec-validator/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/raccioly/websec-validator/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/raccioly/websec-validator/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/raccioly/websec-validator/compare/v0.23.3...v0.24.0
