@@ -42,11 +42,11 @@ from pathlib import Path
 GIT_TIMEOUT_SECONDS = 10
 _MAX_STDIN = 1_000_000
 
+from ._filetypes import AGENT_HOOK_SUFFIXES, is_analyzable_path
+
 # Only suffixes a detector actually reads. Anything else exits immediately — the common case is a
 # markdown or JSON edit, and the hook must cost nothing there.
-ANALYZABLE = {".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".go", ".rb",
-              ".php", ".java", ".cs", ".sql", ".tf", ".sh", ".bash", ".vue", ".svelte", ".astro",
-              ".env", ".yml", ".yaml"}
+ANALYZABLE = AGENT_HOOK_SUFFIXES
 
 
 # Mirrors gate.SEV_ORDER (a test pins the equality). Kept local so importing this module stays free:
@@ -66,15 +66,28 @@ def effective_fail_on(env=None) -> str:
     return value if value in _THRESHOLDS else DEFAULT_FAIL_ON
 
 
+def effective_min_confidence(env=None) -> str:
+    env = os.environ if env is None else env
+    value = str(env.get("WEBSEC_GATE_MIN_CONFIDENCE") or "low").lower()
+    return value if value in ("low", "medium", "high") else "low"
+
+
 def _payload() -> dict:
     """PostToolUse sends its event as JSON on stdin. Malformed input is not our problem to fix."""
     try:
-        raw = sys.stdin.read(_MAX_STDIN)
-    except Exception:
+        raw = sys.stdin.read(_MAX_STDIN + 1)
+    except Exception as error:
+        print(f"[websec] could not read hook payload from stdin ({type(error).__name__}) — skipping check.",
+              file=sys.stderr)
+        return {}
+    if len(raw) > _MAX_STDIN:
+        print(f"[websec] hook payload exceeded {_MAX_STDIN} bytes — truncating input; skipping check.",
+              file=sys.stderr)
         return {}
     try:
         data = json.loads(raw) if raw.strip() else {}
     except ValueError:
+        print("[websec] malformed JSON hook payload on stdin — skipping check.", file=sys.stderr)
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -107,35 +120,41 @@ def _repo_root(start: Path) -> Path | None:
 def run(event: dict | None = None, *, env: dict | None = None) -> int:
     """Return the process exit code: 0 = pass or not applicable, 2 = blocking findings."""
     env = os.environ if env is None else env
-    event = _payload() if event is None else event
-
-    paths = [p for p in edited_paths(event) if Path(p).suffix.lower() in ANALYZABLE]
-    if not paths:
-        return 0                                   # a docs or config edit costs nothing
-
-    cwd = event.get("cwd") or env.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-    root = _repo_root(Path(cwd)) or Path(cwd)
-
-    relative = []
-    for raw in paths:
-        try:
-            relative.append(Path(raw).resolve().relative_to(Path(root).resolve()).as_posix())
-        except (ValueError, OSError):
-            continue                               # written outside the repo: not ours to gate
-    if not relative:
-        return 0
-
-    # IN-PROCESS, not a subprocess. Two reasons, both learned the hard way:
-    #   * a subprocess exiting 1 for "module not found" is indistinguishable from the gate exiting 1
-    #     for "blocking findings", so a BROKEN check read as a FINDING and blocked the loop;
-    #   * it avoids a second interpreter start (~0.2s) on every edit.
-    # The harness's own hook timeout is the outer guard.
     try:
+        event = _payload() if event is None else event
+        if not isinstance(event, dict):
+            return 0
+
+        paths = [p for p in edited_paths(event) if is_analyzable_path(p, include_json=False)]
+        if not paths:
+            return 0                                   # a docs or config edit costs nothing
+
+        cwd = event.get("cwd") or env.get("CLAUDE_PROJECT_DIR") or os.getcwd()
+        root = _repo_root(Path(cwd)) or Path(cwd)
+        resolved_root = Path(root).resolve()
+
+        relative = []
+        for raw in paths:
+            try:
+                candidate = Path(raw)
+                if not candidate.is_absolute():
+                    candidate = Path(cwd) / candidate
+                relative.append(candidate.resolve().relative_to(resolved_root).as_posix())
+            except (ValueError, OSError):
+                continue                               # written outside the repo: not ours to gate
+        if not relative:
+            return 0
+
+        # IN-PROCESS, not a subprocess. Two reasons, both learned the hard way:
+        #   * a subprocess exiting 1 for "module not found" is indistinguishable from the gate exiting 1
+        #     for "blocking findings", so a BROKEN check read as a FINDING and blocked the loop;
+        #   * it avoids a second interpreter start (~0.2s) on every edit.
+        # The harness's own hook timeout is the outer guard.
         from . import gate as _gate
         from . import __version__ as _version
         result = _gate.evaluate(Path(root), relative, effective_fail_on(env),
                                 version=_version, scope_source="agent-hook",
-                                min_confidence=env.get("WEBSEC_GATE_MIN_CONFIDENCE", "low"))
+                                min_confidence=effective_min_confidence(env))
     except Exception as error:
         # FAIL OPEN, LOUDLY. A security check that blocks every edit when it is broken gets
         # uninstalled within the hour, and then there is no check at all.
@@ -146,8 +165,9 @@ def run(event: dict | None = None, *, env: dict | None = None) -> int:
     if not result.get("passed"):
         # Exit 2 is what the harness shows to the model. This text IS the retry signal.
         sys.stderr.write(_gate.render_text(result).strip() + "\n")
-        sys.stderr.write("\nThis check ran on the file you just edited. Fix the finding above, or "
-                         "explain why it is a false positive.\n")
+        if result.get("blocking_count"):
+            sys.stderr.write("\nThis check ran on the file you just edited. Fix the finding above, or "
+                             "explain why it is a false positive.\n")
         return 2
     return 0
 

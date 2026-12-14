@@ -340,6 +340,7 @@ class FixtureScopingTests(unittest.TestCase):
         from websec_validator.extractors import routes
         from websec_validator.extractors.base import RepoContext
         d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
         (d / "src").mkdir()
         (d / "examples").mkdir()
         (d / "tests").mkdir()
@@ -361,6 +362,7 @@ class FixtureScopingTests(unittest.TestCase):
 
     def test_tenant_ignores_fixture_files(self):
         d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
         (d / "src").mkdir()
         (d / "tests").mkdir()
         (d / "src" / "app.js").write_text("const x = 1;\n")
@@ -611,9 +613,10 @@ class DeferredFixTests(unittest.TestCase):
         self.assertEqual(rows[0]["category"], "iac")
         self.assertEqual(rows[0]["severity"], "MEDIUM")        # null checkov severity → MEDIUM default
         self.assertIn("checkov", scanners._PARSERS)
-        p = Path(tempfile.mkdtemp()) / "checkov.json"
-        p.write_text(json.dumps(data))
-        self.assertEqual(scanners._count_findings("checkov", p), 1)
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "checkov.json"
+            p.write_text(json.dumps(data))
+            self.assertEqual(scanners._count_findings("checkov", p), 1)
 
     # P2 — two distinct secrets (same rule+file, different lines) must not collapse
     def test_secret_dedup_keeps_distinct_secrets_same_rule(self):
@@ -628,6 +631,7 @@ class DeferredFixTests(unittest.TestCase):
         if not shutil.which("git"):
             self.skipTest("git not available")
         d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
         subprocess.run(["git", "-C", str(d), "init", "-q"], check=True)
         (d / ".gitignore").write_text(".env.local\n")
         (d / ".env.local").write_text("SECRET=x")

@@ -74,12 +74,20 @@ def build(facts: dict, inventory: dict, prediction: dict | None = None) -> dict:
               "nuclei -u $BASE_URL -tags headers,misconfig -severity low,medium,high",
               "confirms the §4b header predictions (CSP/HSTS/nosniff/frame-options)"),
     ]
-    if gq.get("present"):
-        ep = gq.get("endpoint", "/graphql")
-        p1.append(_item("GraphQL introspection reachable in prod", f"POST {ep}", "curl",
-                        f'curl -s $BASE_URL{ep} -H "Content-Type: application/json" '
-                        '-d \'{"query":"{__schema{types{name}}}"}\'',
-                        "a full type list back = introspection ON (should be disabled in prod)"))
+    if gq.get("present") and str(gq.get("introspection", "")).lower() not in {"disabled", "appsync-disabled"}:
+        ep = gq.get("endpoint") or ""
+        if not ep:
+            for item in (gq.get("endpoints") or []):
+                parts = str(item).strip().split(None, 1)
+                if len(parts) == 2 and parts[1].startswith("/"):
+                    ep = parts[1]
+                    break
+        ep = _safe_path(ep or "/graphql")
+        if ep:
+            p1.append(_item("GraphQL introspection reachable in prod", f"POST {ep}", "curl",
+                            f'curl -s $BASE_URL{ep} -H "Content-Type: application/json" '
+                            '-d \'{"query":"{__schema{types{name}}}"}\'',
+                            "a full type list back = introspection ON (should be disabled in prod)"))
     p1.append(_item("Exposed VCS / dotfiles under web root", "$BASE_URL/.git/config", "nuclei",
                     "nuclei -u $BASE_URL -tags exposure,config",
                     "a 200 with real content = exposed; 404/403 = pass"))
@@ -123,7 +131,8 @@ def build(facts: dict, inventory: dict, prediction: dict | None = None) -> dict:
     for r in sink_rows[:12]:
         hot = [s for s in r.get("sinks", []) if s in _HIGH_RISK_SINKS]
         if any(s in ("sql-injection", "sqli", "nosql-injection") for s in hot):
-            param = (r.get("params") or ["id"])[0]
+            raw_param = (r.get("params") or ["id"])[0]
+            param = _safe_path(raw_param) if re.fullmatch(r"[A-Za-z0-9_.-]+", str(raw_param or "")) else "id"
             p3.append(_item(
                 f"SQL/NoSQL injection — sink in `{r['handler']}`", f"{r['method']} {r['path']}",
                 "sqlmap",
@@ -131,7 +140,8 @@ def build(facts: dict, inventory: dict, prediction: dict | None = None) -> dict:
                 "--risk 2 --technique=BEUST",
                 "sqlmap confirms an injectable param = SQLi; 'not injectable' = pass"))
         if any(s in ("ssrf", "ssrf-outbound-http") for s in hot):
-            param = next((p for p in (r.get("params") or []) if p), "url")
+            raw_param = next((p for p in (r.get("params") or []) if p), "url")
+            param = _safe_path(raw_param) if re.fullmatch(r"[A-Za-z0-9_.-]+", str(raw_param or "")) else "url"
             p3.append(_item(
                 "SSRF — url-ish param drives an outbound fetch", f"{r['method']} {r['path']}",
                 "interactsh + curl (OAST)",

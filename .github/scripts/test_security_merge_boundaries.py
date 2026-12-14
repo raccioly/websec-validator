@@ -61,6 +61,22 @@ class ImmutableHeadTests(unittest.TestCase):
         self.assertEqual(len(merges), 1)
         self.assertEqual(merges[0].args[2]["sha"], self.module.HEAD_SHA)
 
+    def test_truncated_compare_file_list_holds_pr_even_when_all_seen_files_are_docs(self):
+        files = [{"filename": "docs/guide.md", "status": "modified", "additions": 1, "deletions": 1}]
+        pr = dict(self.pr, changed_files=2)
+        with patch.object(self.module.gh, "get", side_effect=[[pr], {"files": files}]), patch.object(self.module, "check_state", return_value=(True, "green")), patch.object(self.module.gh, "request", return_value=(200, {})) as request, contextlib.redirect_stdout(io.StringIO()):
+            self.module.main()
+        self.assertFalse(any(call.args[0] == "PUT" for call in request.call_args_list))
+
+    def test_action_required_or_startup_failure_check_blocks_merge(self):
+        for conclusion in ("action_required", "startup_failure"):
+            runs = [{"name": n, "status": "completed", "conclusion": "success"} for n in self.module.REQUIRED]
+            runs.append({"name": "extra-gate", "status": "completed", "conclusion": conclusion})
+            with patch.object(self.module.gh, "paged", return_value=runs):
+                ok, reason = self.module.check_state(self.module.HEAD_SHA)
+            self.assertFalse(ok)
+            self.assertIn(conclusion, reason)
+
 
 if __name__ == "__main__":
     unittest.main()

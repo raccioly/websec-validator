@@ -193,6 +193,12 @@ def build(run_dir: Path, bypasses: dict | None = None) -> dict:
             gaps = gaps + ["this run recorded no VCS or CI attribution, so it is not bound to a change"]
         if not observed["artifact_digests"]:
             present = [h for h in present if "sha256 digests" not in h]
+        if not observed.get("detector_revision"):
+            present = [h for h in present if "detector_revision" not in h]
+        if not observed.get("analyzed_input_digest"):
+            present = [h for h in present if "analyzed_input_digest" not in h]
+        if not observed.get("gate"):
+            present = [h for h in present if "gate record" not in h]
         controls.append({
             "framework": framework, "clause": clause, "citation": citation,
             "not_evidenced": gaps,                 # FIRST, deliberately
@@ -239,7 +245,7 @@ def to_in_toto(attestation: dict) -> dict:
     return {
         "_type": "https://in-toto.io/Statement/v1",
         "subject": [{"name": str((observed.get("verification_context") or {}).get("application_id") or "source"),
-                     "digest": {"sha256": digest.replace("sha256:", "")} if digest else {}}],
+                     **({"digest": {"sha256": digest.replace("sha256:", "")}} if digest else {})}],
         "predicateType": "https://websec-validator.dev/attestations/evidence/v1",
         "predicate": {
             "disclaimer": attestation.get("disclaimer"),

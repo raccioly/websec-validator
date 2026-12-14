@@ -34,7 +34,7 @@ def scope_digest(coverage: dict) -> str:
                           for key, row in sorted((coverage.get("scanners") or {}).items()) if row.get("selected")}}
     if coverage.get("imports"):
         scope["imports"] = import_scope(coverage["imports"])
-    for key in ("read_policy", "auxiliary_read_policies"):
+    for key in ("read_policy", "auxiliary_read_policies", "analysis_scope"):
         if key in (coverage.get("files") or {}):
             scope[key] = coverage["files"][key]
     return digest(scope)
@@ -47,9 +47,10 @@ def build(ledger: dict, *, application_id: str = "", build_id: str = "", source_
     for key, value in (("application_id", application_id), ("build_id", build_id), ("source_digest", source_digest)):
         if value:
             context[key] = value
-    prompts = {p["fingerprint"]: p for p in fixprompt.build(ledger, limit=len(ledger.get("findings", [])))}
+    findings_list = ledger.get("findings", [])
+    prompts = fixprompt.build(ledger, limit=len(findings_list))
     plans = []
-    for finding in ledger.get("findings", []):
+    for finding, prompt_row in zip(findings_list, prompts):
         plan = {"schema_version": SCHEMA_VERSION, "finding_id": finding["fingerprint"],
                 "fingerprint_version": baseline.FINGERPRINT_VERSION,
                 "fingerprint_aliases": finding.get("fingerprint_aliases", []),
@@ -70,7 +71,7 @@ def build(ledger: dict, *, application_id: str = "", build_id: str = "", source_
                 "verification": {"positive": "Authorized legitimate behavior still succeeds.",
                                  "negative": fixprompt._verify_for(finding.get("attack_class", "")),
                                  "rerun": "Same fixed source digest; required checks complete; finding no longer observed."},
-                "prompt": prompts[finding["fingerprint"]]["prompt"]}
+                "prompt": prompt_row["prompt"]}
         if (ledger.get("coverage") or {}).get("imports"):
             plan["verification"]["limitations"] = ["Imported analysis has unverified source freshness; it cannot support verified repair completion."]
         plan["plan_id"] = digest(plan)
@@ -191,7 +192,7 @@ def validate_verification(plan: dict, record: dict, rerun_ledger: dict, coverage
                 raise ValueError("test artifact is for another build or application")
             if (artifact.get("kind") not in ("positive", "negative") or artifact.get("status") != "passed"
                     or type(artifact.get("test_count")) is not int or artifact["test_count"] <= 0
-                    or artifact.get("failed") != 0):
+                    or type(artifact.get("failed")) is not int or artifact["failed"] != 0):
                 raise ValueError("test artifact does not prove a passing nonempty control")
             if artifact["kind"] == "negative":
                 before = read_test(artifact.get("before") or {})

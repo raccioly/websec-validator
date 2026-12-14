@@ -21,6 +21,7 @@ CLAUDE.md
 # DocGuard / Spec Kit agent tooling — auto-installed skills + slash commands + runtime cache.
 # The PRODUCT (committed): .docguard.json, .docguardignore, docs-canonical/, AGENTS.md, CHANGELOG.md, DRIFT-LOG.md
 .docguard/
+graphify-out/
 .agent/
 .agents/
 .codex/

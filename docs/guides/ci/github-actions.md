@@ -32,7 +32,10 @@ Inputs, from [`action.yml`](../../../action.yml):
 | `path` | `.` | Repository or subdirectory to analyze |
 | `scan` | `"false"` | Also run the static scanners present on the runner (Trivy, Gitleaks, Semgrep and so on) |
 | `fail-on` | `""` | Gate at `critical`, `high`, `medium` or `low`. Empty disables the severity gate; `require-complete` still applies |
-| `baseline` | `""` | Prior `findings-ledger.json`; gate only on findings new, changed or reopened since that ledger |
+| `baseline` | `""` | Prior `findings-ledger.json` or compact `websec.baseline.json`; gate only on findings new, changed or reopened since that baseline |
+| `diff` | `""` | Git ref for PR diff scoping (`--diff REF`); scopes `--fail-on` to files changed versus `REF` |
+| `sbom` | `""` | Emit an SBOM (`cyclonedx` or `spdx`) via Trivy (`--sbom`) |
+| `sarif-import` | `""` | Comma-separated offline SARIF 2.1.0 report paths to import (max 8; `--sarif`) |
 | `upload-sarif` | `"true"` | Upload `results.sarif` to Code Scanning |
 | `out` | `websec-out` | Output directory |
 | `require-complete` | `"true"` | Fail incomplete requested checks even with no `fail-on` |
@@ -50,6 +53,7 @@ Outputs:
 | `sarif-file` | SARIF from this attempt; never from an earlier `latest` run |
 | `execution-complete` | `"true"` or `"false"`: whether the requested execution completed |
 | `exit-code` | The exact `websec run` exit code: `0`, `1`, `2` or `3` (see [Exit codes](#exit-codes)). Empty if the run's artifacts could not be selected |
+| `summary-markdown` | Path to `websec-summary.md` written inside `run-directory` (severity counts, baseline delta, gate verdict/exit code, coverage gaps, run directory) |
 
 The Action does these steps:
 
@@ -57,16 +61,13 @@ The Action does these steps:
 2. Install websec from the Action's own checkout (`github.action_path`), not from the target
    repository.
 3. Run `websec run <path> --out <out> --format json`. Add `--require-complete`, `--scan`,
-   `--fail-on`, `--baseline` and `--scanners` according to the inputs. Then select the current
-   attempt's directory from the JSON envelope.
+   `--fail-on`, `--baseline`, `--diff`, `--sbom`, `--sarif` (from `sarif-import`) and
+   `--scanners` according to the inputs. Then select the current attempt's directory from the JSON
+   envelope and write `websec-summary.md` there.
 4. When `upload-sarif` is `true` and a SARIF file exists, upload it to Code Scanning under category
    `websec-validator`. This step runs under `always()`, so it also uploads after a failing or
    incomplete run. The SARIF records whether execution completed
    (`invocations[].executionSuccessful`).
-
-> [!NOTE]
-> The Action has no input for `--diff`, `--sbom` or `--sarif` import. For those options, call the
-> CLI directly. See [PR mode with `--diff`](#pr-mode-with---diff).
 
 ## Step 1: Start from the reviewed workflow example
 
@@ -228,14 +229,14 @@ checks ran.
 
 ## PR mode with `--diff`
 
-`--diff <ref>` scopes a run to what changed versus `<ref>`, using three-dot (`<ref>...HEAD`)
-semantics, the same view a pull request shows. websec tags findings `in-changed-file` or
-`in-changed-hunk`. It writes exact added-line ranges to `diff-scope.json`. `--fail-on` narrows to
-changed files, so a pull request does not fail on debt it did not touch.
+`--diff <ref>` (or the Action's `diff` input) scopes a run to what changed versus `<ref>`, using
+three-dot (`<ref>...HEAD`) semantics, the same view a pull request shows. websec tags findings
+`in-changed-file` or `in-changed-hunk`. It writes exact added-line ranges to `diff-scope.json`.
+`--fail-on` narrows to changed files, so a pull request does not fail on debt it did not touch.
 
-The Action has no `diff` input, so call the CLI. This example keeps the example's two-checkout
-layout. It fetches full history so the base branch resolves, and passes the base ref as data
-through `env`. *Illustrative; adapt and test it in your repository:*
+Pass the `diff` input on the Action, fetch full history so the base branch resolves, and write
+`steps.<id>.outputs.summary-markdown` (`websec-summary.md`) to `$GITHUB_STEP_SUMMARY`.
+*Illustrative; adapt and test it in your repository:*
 
 ```yaml
 name: websec PR diff
@@ -263,22 +264,40 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           submodules: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0 (same pin as action.yml)
+      - id: websec
+        uses: ./.websec-engine
         with:
-          python-version: "3.11"
-      - name: Install the trusted engine
-        run: python -I -m pip install --disable-pip-version-check ./.websec-engine
-      - name: Review changed files
+          path: .websec-target
+          diff: origin/${{ github.base_ref }}
+          fail-on: high
+          require-complete: "true"
+          upload-sarif: "false"
+          out: ${{ runner.temp }}/websec-review
+      - name: Publish job summary
+        if: always() && steps.websec.outputs.summary-markdown != ''
         env:
-          BASE_REF: ${{ github.base_ref }}
-        run: >
-          websec run .websec-target --diff "origin/$BASE_REF"
-          --fail-on high --require-complete --out "$RUNNER_TEMP/websec-review"
+          SUMMARY_FILE: ${{ steps.websec.outputs.summary-markdown }}
+        run: cat "$SUMMARY_FILE" >> "$GITHUB_STEP_SUMMARY"
 ```
 
 Suppose the ref does not resolve, for example because history is shallow. Then websec records a
 `diff` coverage gap and runs **unscoped** over the whole repository. Under `--require-complete` that
 exits `3`, not a silent pass. To keep the artifacts, upload the run directory as the example does.
+
+## Runners without Docker or `git` (commit SHA tarball)
+
+If your self-hosted or air-gapped runner has Python 3.11+ (`pip`) without Docker or a `git`
+binary, fetch and SHA-256-verify the immutable commit tarball for your reviewed `<reviewed-commit-sha>`
+(zero runtime dependencies) and invoke the CLI directly:
+
+```bash
+SHA="<reviewed-commit-sha>"
+curl --fail --proto '=https' --tlsv1.2 -sSL \
+  "https://github.com/raccioly/websec-validator/archive/${SHA}.tar.gz" -o websec.tar.gz
+printf '%s  websec.tar.gz\n' "<expected-sha256>" | sha256sum -c -
+python -I -m pip install --no-deps --disable-pip-version-check ./websec.tar.gz
+python -m websec_validator run . --out "$RUNNER_TEMP/websec-review" --require-complete --fail-on high
+```
 
 ## Pin and update the engine
 

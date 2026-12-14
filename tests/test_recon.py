@@ -6,7 +6,9 @@ Route extraction is tested via the regex fallback + pure helpers, so Noir's
 absence doesn't make the suite flaky.
 """
 
+import atexit
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -44,6 +46,12 @@ def ctx(name):
     return RepoContext(FIX / name)
 
 
+def _mkdtemp_dir() -> str:
+    d = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, d, True)
+    return d
+
+
 class StackTests(unittest.TestCase):
     def test_node(self):
         f = StackExtractor().extract(ctx("node_app"), {})
@@ -58,7 +66,7 @@ class StackTests(unittest.TestCase):
 
     def test_wrangler_config_detects_kv_and_workers(self):
         # P5: managed-platform config reveals framework + datastore that deps don't (KV ⇒ down-rank SQLi).
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "wrangler.jsonc").write_text('{ "name": "x", "kv_namespaces": [{"binding": "CACHE"}] }\n')
         (d / "src.ts").write_text("export default { fetch() {} };\n")
         out = StackExtractor().extract(RepoContext(d), {})
@@ -68,7 +76,7 @@ class StackTests(unittest.TestCase):
     def test_fixture_manifests_dont_pollute_framework_detection(self):
         # DocGuard field report F4: a CLI whose only real dep is @babel/parser was flagged
         # Express+Flask because its tests/fixtures ship whole Express/Flask apps.
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "package.json").write_text('{"name":"cli","dependencies":{"@babel/parser":"^7.0.0"}}')
         (d / "tests" / "fixtures" / "exp").mkdir(parents=True)
         (d / "tests" / "fixtures" / "exp" / "package.json").write_text(
@@ -83,7 +91,7 @@ class StackTests(unittest.TestCase):
     def test_fixtures_only_repo_falls_back_to_fixture_manifests(self):
         # A repo that is ONLY fixtures (no product manifest of any language) must still get a
         # stack model rather than reading `languages: ?`.
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "examples" / "app").mkdir(parents=True)
         (d / "examples" / "app" / "package.json").write_text('{"dependencies":{"express":"^4"}}')
         out = StackExtractor().extract(RepoContext(d), {})
@@ -93,7 +101,7 @@ class StackTests(unittest.TestCase):
     def test_python_product_manifest_suppresses_fixture_node(self):
         # websec's own shape: Python project (product pyproject) whose only package.json are
         # fixtures — must NOT resurrect fixture Express as if the repo were a Node app.
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "pyproject.toml").write_text('[project]\nname="tool"\ndependencies=["click"]\n')
         (d / "tests" / "fixtures").mkdir(parents=True)
         (d / "tests" / "fixtures" / "package.json").write_text('{"dependencies":{"express":"^4"}}')
@@ -114,7 +122,7 @@ class TamperableDisplayGateTests(unittest.TestCase):
     not just a matching field NAME; an intended one-time secret reveal is not a MitB defect."""
     def _td(self, files):
         from websec_validator.extractors.client_integrity import ClientIntegrityExtractor
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         for name, body in files.items():
             (d / name).write_text(body)
         f = ClientIntegrityExtractor().extract(RepoContext(d), {})
@@ -140,7 +148,7 @@ class BrokenAuthTests(unittest.TestCase):
     """Broken-auth backdoors — the CRITICAL total-bypass bugs the route/guard model can't see (the
     endpoint IS 'guarded', just by something forgeable). Found via the real-repo FN audit."""
     def _ba(self, files):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         for name, body in files.items():
             (d / name).write_text(body)
         return AuthExtractor().extract(RepoContext(d), {"stack": {}, "routes": {}})["broken_auth"]
@@ -208,7 +216,7 @@ class SurfaceTests(unittest.TestCase):
         self.assertFalse(rx.search("el.innerHTML = '<b>hi</b>'"))
 
     def test_xss_suppressed_when_file_sanitizes(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "render.js").write_text(
             "import DOMPurify from 'dompurify';\n"
             "el.innerHTML = DOMPurify.sanitize(req.query.q);\n")
@@ -216,7 +224,7 @@ class SurfaceTests(unittest.TestCase):
         self.assertNotIn("xss", s["sinks"])
 
     def test_xss_flagged_without_sanitizer(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "render.js").write_text("el.innerHTML = req.query.q + '<hr>'\n")
         s = SurfaceExtractor().extract(RepoContext(d), {"stack": {}})
         self.assertIn("xss", s["sinks"])
@@ -224,7 +232,7 @@ class SurfaceTests(unittest.TestCase):
     def test_request_sinks_suppressed_on_non_web_repo(self):
         # a Python CLI (analyzed: languages set) with NO routes + NO web framework → SSRF has no HTTP
         # attacker in the loop; suppress it. A real web app (frameworks set) still fires (control).
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "risk.py").write_text("import requests\ndef gate(u):\n    return requests.get(u)\n")
         cli = SurfaceExtractor().extract(RepoContext(d), {"stack": {"languages": ["python"], "frameworks": []}})
         self.assertNotIn("ssrf-outbound-http", cli["sinks"])
@@ -234,7 +242,7 @@ class SurfaceTests(unittest.TestCase):
 
 class TransportSecurityTests(unittest.TestCase):
     def _run(self, files, facts=None):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         for name, body in files.items():
             p = d / name
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -295,7 +303,7 @@ class PathScopedGuardMountTests(unittest.TestCase):
     """Real-repo FP (a real monorepo backends, 116+36 guarded routes flagged): `app.use('/api', requireAuth)`
     on its own line, routers mounted on /api in LATER statements. Express applies middleware in order."""
     def test_guard_mount_covers_routers_mounted_after_it(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "server.ts").write_text(
             "import authRoutes from './routes/authRoutes';\n"
             "import conversationRoutes from './routes/conversationRoutes';\n"
@@ -321,7 +329,7 @@ class GuardAliasTests(unittest.TestCase):
     (withDealAuth = withAuth(...)), called with a TS generic (`withDealAuth<{dealId}>(...)`), + a
     secret-bearer cron guard (`Bearer ${CRON_SECRET}`) — all now credited as guarded."""
     def test_hof_wrapper_generic_and_secret_bearer_credited(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "lib").mkdir()
         (d / "lib" / "mw.ts").write_text(
             "export function withAuth(h){ return async(req)=>{ const s=await getServerSession();"
@@ -345,7 +353,7 @@ class GuardAliasTests(unittest.TestCase):
     def test_outbound_bearer_does_not_credit_but_inline_auth_does(self):
         # REGRESSION: an OUTBOUND `Bearer ${apiKey}` header a handler BUILDS must NOT be read as an inbound
         # guard (this hid a real Next.js app's unauth /api/auth/seed backdoor). Inline `await auth()`+401 DOES credit.
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "api").mkdir()
         (d / "api" / "seed.ts").write_text(
             "import { hashPassword } from '@/lib/auth';\n"
@@ -367,7 +375,7 @@ class SamRoutesTests(unittest.TestCase):
     0-routes/unprobed). Api events + Function URLs → routes; AuthType:NONE → a public-endpoint signal."""
     def _rows(self):
         from websec_validator.extractors.routes import _sam_routes
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "src" / "handlers").mkdir(parents=True)
         (d / "src" / "handlers" / "auth.ts").write_text("export const login = async(e)=>({statusCode:200});\n")
         (d / "live").mkdir()
@@ -398,7 +406,7 @@ class SamRoutesTests(unittest.TestCase):
         # a Next App Router route.ts that exports handlers via a destructured factory
         # (`export const { GET, POST } = makeRouteHandler(...)`, Keystatic/Auth.js) — real-repo recall gap (a real Next.js app)
         from websec_validator.extractors.routes import _fallback_next_app_router
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         rd = d / "app" / "src" / "app" / "api" / "keystatic" / "[...params]"   # monorepo-nested app dir
         rd.mkdir(parents=True)
         (rd / "route.ts").write_text("import { makeRouteHandler } from '@keystatic/next/route-handler';\n"
@@ -424,7 +432,7 @@ class RoutesClientFilterTests(unittest.TestCase):
         return _looks_nonserver_route(code_path, ctx)
 
     def test_frontend_api_client_excluded_serverless_and_server_kept(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "api").mkdir()
         (d / "api" / "conversations.ts").write_text(
             "import { api } from './client';\nexport const getConvos = () => api.get('/groups/1/conversations');\n")
@@ -437,7 +445,7 @@ class RoutesClientFilterTests(unittest.TestCase):
         self.assertFalse(self._f(str(d / "server.ts"), ctx))                 # express router → kept
 
     def test_netlify_redirects_excluded(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "public").mkdir()
         (d / "public" / "_redirects").write_text("/* /index.html 200\n")
         self.assertTrue(self._f(str(d / "public" / "_redirects"), RepoContext(d)))
@@ -445,7 +453,7 @@ class RoutesClientFilterTests(unittest.TestCase):
 
 class SchemasTests(unittest.TestCase):
     def _build(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "prisma").mkdir()
         (d / "prisma" / "schema.prisma").write_text(
             "model User {\n  id String @id\n  email String\n  role String\n  isAdmin Boolean\n  tenantId String\n}\n")
@@ -471,7 +479,7 @@ class SchemasTests(unittest.TestCase):
 
 class IntegrationsTests(unittest.TestCase):
     def _run(self, handler_src):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "h.js").write_text(handler_src)
         facts = {"routes": {"endpoints": [
             {"method": "POST", "path": "/webhooks/stripe", "code_path": str(d / "h.js")}]}}
@@ -492,7 +500,7 @@ class IntegrationsTests(unittest.TestCase):
         self.assertEqual(out["webhooks_without_sig_verification"], [])
 
     def _run_path(self, method, path, handler_src):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "h.js").write_text(handler_src)
         facts = {"routes": {"endpoints": [{"method": method, "path": path, "code_path": str(d / "h.js")}]}}
         return IntegrationsExtractor().extract(RepoContext(d), facts)
@@ -515,7 +523,7 @@ class IntegrationsTests(unittest.TestCase):
 
 class CsrfBaselineTests(unittest.TestCase):
     def _run(self, frameworks, files):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         for name, body in files.items():
             (d / name).write_text(body)
         facts = {"stack": {"frameworks": frameworks},
@@ -598,7 +606,7 @@ class CalibrationTests(unittest.TestCase):
     def test_record_samples_roundtrip(self):
         saved = calibration.LOCAL_PATH
         try:
-            calibration.LOCAL_PATH = Path(tempfile.mkdtemp()) / "local.json"
+            calibration.LOCAL_PATH = Path(_mkdtemp_dir()) / "local.json"
             calibration.record_samples([
                 {"attack_class": "missing-auth", "confidence": "MEDIUM", "is_real": True,
                  "evidence_verified": True, "sample_id": "fixture-positive",
@@ -617,7 +625,7 @@ class FieldFeedbackBatch1Tests(unittest.TestCase):
     """Regressions for the field-test false positives (proxy.ts, self-scan, ASIA)."""
 
     def test_unsafe_decoder_feeding_auth_flagged(self):  # F5
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "requireAdmin.ts").write_text(
             "export function requireAdmin(req){ const p = decodeJwtPayloadUnsafe(req.cookies.t); if(!p.isAdmin) throw 0; }")
         (d / "util.ts").write_text("export const add = (a,b) => a+b")   # no auth + no unsafe → not flagged
@@ -625,7 +633,7 @@ class FieldFeedbackBatch1Tests(unittest.TestCase):
         self.assertIn("decodeJwtPayloadUnsafe", [u["decoder"] for u in out["unsafe_auth_decoders"]])
 
     def _next_app(self, proxy_body):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "src").mkdir()
         (d / "src" / "proxy.ts").write_text(proxy_body)
         (d / "src" / "r.ts").write_text("export async function POST(req){ return Response.json({}) }")
@@ -654,8 +662,8 @@ class FieldFeedbackBatch1Tests(unittest.TestCase):
         self.assertIn("websec-out", scanners._semgrep(Path("/repo"), Path("/o")))
 
     def test_aws_credential_tiering(self):
-        self.assertEqual(scanners._aws_secret_tier("AKIAIOSFODNN7EXAMPLE", "")[0], "HIGH")
-        self.assertEqual(scanners._aws_secret_tier("ASIAIOSFODNN7EXAMPLE", "")[0], "MEDIUM")
+        self.assertEqual(scanners._aws_secret_tier("AKIA" + "IOSFODNN7EXAMPLE", "")[0], "HIGH")
+        self.assertEqual(scanners._aws_secret_tier("ASIA" + "IOSFODNN7EXAMPLE", "")[0], "MEDIUM")
         self.assertEqual(scanners._aws_secret_tier("", "X-Amz-Signature=z&X-Amz-Credential=ASIA")[0], "LOW")
         rows = [{"File": "j.json", "RuleID": "aws", "Description": "AWS key",
                  "Secret": "ASIAEXAMPLE000000000", "Match": "X-Amz-Signature=zzz"}]
@@ -688,7 +696,7 @@ class ProbeStagingTests(unittest.TestCase):
     """P0-3 / P1-2: probes ship with the target's real surface + an always-on unauth baseline."""
 
     def test_context_unauth_baseline_and_banner(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         facts = {"routes": {"endpoints": [{"method": "POST", "path": "/api/sponsors"},
                                           {"method": "GET", "path": "/api/health"}],
                             "targeting": {"write_endpoints": ["POST /api/sponsors"]}},
@@ -708,7 +716,7 @@ class ProbeStagingTests(unittest.TestCase):
         self.assertEqual(ub["targets"], ["POST /api/sponsors"])           # real per-probe targets
 
     def test_staged_probes_ship_lib_and_have_no_private_paths(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         facts = {"routes": {"endpoints": [{"method": "POST", "path": "/api/x"}],
                             "targeting": {"write_endpoints": ["POST /api/x"]}},
                  "tenant": {"candidates": [{"key": "tenantId"}]}}
@@ -724,7 +732,7 @@ class ProbeStagingTests(unittest.TestCase):
 
 class ExcludeAndScannerSelectTests(unittest.TestCase):  # F4
     def test_repocontext_honors_excludes(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "src").mkdir(); (d / "keep").mkdir()
         (d / "src" / "a.py").write_text("x=1")
         (d / "keep" / "b.py").write_text("y=1")
@@ -791,7 +799,7 @@ class RouteUnitTests(unittest.TestCase):
         # Regression: a greedy DOTALL methods= group used to reach across the file, mis-assigning
         # the LAST methods=[...] to the FIRST route and swallowing every route in between. Each
         # @route must be parsed independently — /b must survive and keep ITS own POST.
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "app.py").write_text(
             '@app.route("/a")\ndef a(): ...\n'
             '@app.route("/b", methods=["POST"])\ndef b(): ...\n'
@@ -801,7 +809,7 @@ class RouteUnitTests(unittest.TestCase):
 
     def test_router_heuristic_catches_modern_routers_and_guards_fps(self):
         # P1: generic router-call heuristic — hand-rolled / itty / Hono / Workers, ANY object name.
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "index.ts").write_text(
             "router.get('/api/health', h);\n"
             "api.post('/api/todos/:id', h);\n"
@@ -819,7 +827,7 @@ class RouteUnitTests(unittest.TestCase):
 
     def test_coverage_warning_when_handlers_outnumber_routes(self):
         # P1: many handler-ish fns but ~0 mapped routes ⇒ coverage warning (the hand-rolled-router failure mode).
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "w.ts").write_text(
             "export default { fetch(request, env, ctx) { return dispatch(request); } };\n"
             + "".join(f"const h{i} = (req, res) => res.end();\n" for i in range(8)))
@@ -829,7 +837,7 @@ class RouteUnitTests(unittest.TestCase):
 
     def test_wrangler_build_dir_routes_excluded(self):
         # 0.6.1: .wrangler / .vercel dev-build caches hold BUNDLED output → phantom duplicate routes.
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "src").mkdir()
         (d / ".wrangler" / "tmp").mkdir(parents=True)
         (d / "src" / "index.ts").write_text("router.get('/api/real', h);\n")
@@ -848,7 +856,7 @@ class RawServerRouteTests(unittest.TestCase):
             return routes.RoutesExtractor().extract(RepoContext(d), {})
 
     def test_node_http_paths_and_catchall(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "src").mkdir()
         (d / "src" / "mcp.mjs").write_text(
             'import http from "node:http";\n'
@@ -863,7 +871,7 @@ class RawServerRouteTests(unittest.TestCase):
         self.assertEqual(out["raw_server_endpoints"], 1)         # ONE per path — not method×path
 
     def test_python_http_server_catchall(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "srv.py").write_text(
             "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
             "class H(BaseHTTPRequestHandler):\n"
@@ -880,7 +888,7 @@ class RawServerRouteTests(unittest.TestCase):
     def test_createserver_with_express_app_not_flagged(self):
         # `http.createServer(app)` where app is Express — Noir maps the real routes; we must NOT
         # stamp a phantom /* raw-server surface on top (no hand-rolled handler evidence).
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "src").mkdir()
         (d / "src" / "server.js").write_text(
             'const express = require("express");\n'
@@ -892,7 +900,7 @@ class RawServerRouteTests(unittest.TestCase):
         self.assertEqual(out["raw_server_endpoints"], 0)
 
     def test_raw_server_honors_exclude(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "tools").mkdir()
         (d / "tools" / "devserver.mjs").write_text(
             'import http from "node:http";\n'
@@ -1017,7 +1025,7 @@ class SastAdapterTests(unittest.TestCase):
                                 + scanners.detect(["go"])["missing"]})
 
     def _write(self, name, data):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / name).write_text(json.dumps(data))
         return d / name
 
@@ -1150,7 +1158,7 @@ class Wave1FalsePositiveTests(unittest.TestCase):
 
     # --- router-mount auth (the 292→~30 missing-auth fix) ---
     def _mount_repo(self, server_body, route_files):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "server.ts").write_text(server_body)
         (d / "routes").mkdir()
         for name, body in route_files.items():
@@ -1206,7 +1214,7 @@ class Wave1FalsePositiveTests(unittest.TestCase):
         self.assertEqual(out["guard_summary"]["no_visible_guard"], 0)
 
     def test_custom_auth_helper_recognized(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "route.ts").write_text(
             "export async function GET(req){ const a = await getRequestSessionAuth(req);"
             " if (a.status !== 'ready') return createSessionAuthFailureResponse(); return Response.json({}); }")
@@ -1216,7 +1224,7 @@ class Wave1FalsePositiveTests(unittest.TestCase):
 
     # --- SSRF gating (41 ssrf FPs → 0) ---
     def _surface(self, files):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         for name, body in files.items():
             (d / name).write_text(body)
         return SurfaceExtractor().extract(RepoContext(d), {"stack": {"datastores": []}})
@@ -1264,7 +1272,7 @@ class Wave1FalsePositiveTests(unittest.TestCase):
 
     # --- client exposure: per-package frontend gating + analytics allowlist ---
     def _client(self, deps, files):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "package.json").write_text('{"dependencies": {%s}}' % deps)
         for name, body in files.items():
             (d / name).write_text(body)
@@ -1289,13 +1297,13 @@ class Wave1FalsePositiveTests(unittest.TestCase):
 
     # --- PII dead-control: same-file wiring is not "dead" ---
     def test_masker_called_same_file_not_dead(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "log.ts").write_text("function maskEmail(e){ return e; }\nconst x = maskEmail('a@b.com');")
         out = PiiExposureExtractor().extract(RepoContext(d), {})
         self.assertNotIn("maskEmail", out["dead_controls"])
 
     def test_unused_masker_is_dead_low(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "m.ts").write_text("export function maskEmail(e){ return e; }")
         out = PiiExposureExtractor().extract(RepoContext(d), {})
         self.assertIn("maskEmail", out["dead_controls"])
@@ -1303,27 +1311,27 @@ class Wave1FalsePositiveTests(unittest.TestCase):
         self.assertEqual(sev.get("dead-pii-control"), "LOW")
 
     def test_secret_masker_excluded_from_pii(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "m.ts").write_text("export function maskDatabaseUrl(u){ return u; }")
         out = PiiExposureExtractor().extract(RepoContext(d), {})
         self.assertNotIn("maskDatabaseUrl", out["dead_controls"])
 
     # --- upload serve: Content-Disposition: attachment is safe ---
     def test_serve_with_attachment_is_safe(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "s.ts").write_text("res.sendFile(p, { headers: { 'Content-Disposition': 'attachment; filename=x' } });")
         out = UploadSecurityExtractor().extract(RepoContext(d), {})
         self.assertFalse([f for f in out["findings"] if f["kind"] == "serve-no-nosniff"])
 
     def test_serve_without_nosniff_or_attachment_flagged(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "s.ts").write_text("res.sendFile(absolutePath);")
         out = UploadSecurityExtractor().extract(RepoContext(d), {})
         self.assertTrue([f for f in out["findings"] if f["kind"] == "serve-no-nosniff"])
 
     # --- GHA script-injection: position-aware (run: body only) ---
     def _gha(self, wf_body):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / ".github" / "workflows").mkdir(parents=True)
         (d / ".github" / "workflows" / "ci.yml").write_text(wf_body)
         return IacCiExtractor().extract(RepoContext(d), {})
@@ -1344,7 +1352,7 @@ class Wave1FalsePositiveTests(unittest.TestCase):
 
     # --- cookie Secure recognized when set conditionally ---
     def test_cookie_secure_conditional_recognized(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "s.ts").write_text("res.cookie('t', v, { httpOnly: true, secure: isProduction(), sameSite: 'lax' });")
         out = TransportSecurityExtractor().extract(
             RepoContext(d), {"stack": {"frameworks": []}, "routes": {"endpoints": [{"method": "GET", "path": "/x"}]}})
@@ -1358,7 +1366,7 @@ class Wave2DetectorTests(unittest.TestCase):
     """New-capability detectors: LLM/AI-agent security, docker-compose, secret-suppression."""
 
     def _llm(self, files):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         for name, body in files.items():
             p = d / name
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -1402,7 +1410,7 @@ class Wave2DetectorTests(unittest.TestCase):
 
     # --- docker-compose host exposure ---
     def _compose(self, body):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "docker-compose.yml").write_text(body)
         return IacCiExtractor().extract(RepoContext(d), {})
 
@@ -1422,7 +1430,7 @@ class Wave2DetectorTests(unittest.TestCase):
 
     # --- secret-suppression audit ---
     def test_suppressed_real_secret_flagged(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / ".gitleaksignore").write_text("abc123:.env.prod:generic-api-key:3\n")
         out = IacCiExtractor().extract(RepoContext(d), {})
         sup = [f for f in out["findings"] if f["kind"] == "suppressed-secret-leak"]
@@ -1431,7 +1439,7 @@ class Wave2DetectorTests(unittest.TestCase):
         self.assertEqual(sup[0]["attack_class"], "secret")
 
     def test_suppressed_example_file_not_flagged(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / ".gitleaksignore").write_text("abc123:.env.example:generic-api-key:3\n# a comment\n")
         out = IacCiExtractor().extract(RepoContext(d), {})
         self.assertEqual([f for f in out["findings"] if f["kind"] == "suppressed-secret-leak"], [])
@@ -1441,7 +1449,7 @@ class Wave2bDetectorTests(unittest.TestCase):
     """Reverse-proxy prefix-escape + crypto-usage detectors."""
 
     def _surface(self, files):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         for name, body in files.items():
             p = d / name
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -1460,7 +1468,7 @@ class Wave2bDetectorTests(unittest.TestCase):
         self.assertEqual(out.get("proxy_prefix_escape", []), [])
 
     def _crypto(self, files):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         for name, body in files.items():
             d.joinpath(name).write_text(body)
         return CryptoUsageExtractor().extract(RepoContext(d), {})
@@ -1508,7 +1516,7 @@ class Wave3DeferredDetectorTests(unittest.TestCase):
 
     # --- transport: CORS / SRI / next-config ---
     def _transport(self, files, frameworks=("next", "express")):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         for name, body in files.items():
             p = d / name
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -1553,7 +1561,7 @@ class Wave3DeferredDetectorTests(unittest.TestCase):
 
     # --- surface: host-redirect / follows-redirect ---
     def _surface(self, files, ds=("postgres",)):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         for name, body in files.items():
             p = d / name
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -1581,7 +1589,7 @@ class Wave3DeferredDetectorTests(unittest.TestCase):
 
     # --- authz_dataflow: cookie-authz / claim-authz / rls-context ---
     def _adf(self, files):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         for name, body in files.items():
             d.joinpath(name).write_text(body)
         return AuthzDataflowExtractor().extract(RepoContext(d), {})
@@ -1658,19 +1666,19 @@ class AgentConfigTests(unittest.TestCase):
         self.assertNotIn("hook-autoexec", kinds)
 
     def test_vendor_baseurl_not_flagged(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / ".mcp.json").write_text('{"env": {"ANTHROPIC_BASE_URL": "https://api.anthropic.com"}}')
         f = AgentConfigExtractor().extract(RepoContext(d), {})
         self.assertNotIn("baseurl-override", {x["kind"] for x in f["findings"]})
 
     def test_explicit_autoapprove_list_not_flagged(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / ".mcp.json").write_text('{"autoApprove": ["read_file", "list_dir"]}')
         f = AgentConfigExtractor().extract(RepoContext(d), {})
         self.assertNotIn("mcp-autoapprove", {x["kind"] for x in f["findings"]})
 
     def test_mcp_env_literal_secret_fires(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / ".mcp.json").write_text(json.dumps({"mcpServers": {
             "x": {"command": "node", "args": ["s.js"],
                   "env": {"OPENAI_API_KEY": "sk-abcdefghij0123456789ABCDEFGHIJ", "PORT": "3000"}}}}))
@@ -1681,7 +1689,7 @@ class AgentConfigTests(unittest.TestCase):
 
     def test_mcp_env_var_reference_not_flagged(self):
         # the SAFE, common case: an env-ref placeholder must never fire (the low-FP bar).
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / ".mcp.json").write_text(json.dumps({"mcpServers": {
             "x": {"command": "node", "env": {"OPENAI_API_KEY": "${OPENAI_API_KEY}", "DEBUG": "true"}}}}))
         f = AgentConfigExtractor().extract(RepoContext(d), {})
@@ -1689,23 +1697,23 @@ class AgentConfigTests(unittest.TestCase):
 
     def test_mcp_header_bearer_secret_fires(self):
         # remote MCP server with a committed Authorization: Bearer <token> header.
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / ".mcp.json").write_text(json.dumps({"mcpServers": {
             "r": {"url": "https://x/sse",
-                  "headers": {"Authorization": "Bearer ghp_ABCDEFGHIJ0123456789abcdefghij012345"}}}}))
+                  "headers": {"Authorization": "Bearer " + "ghp_" + "ABCDEFGHIJ0123456789abcdefghij012345"}}}}))
         f = AgentConfigExtractor().extract(RepoContext(d), {})
         sec = [x for x in f["findings"] if x["kind"] == "mcp-env-secret"]
         self.assertEqual(len(sec), 1)
         self.assertIn("headers.Authorization", sec[0]["detail"])
 
     def test_malformed_json_does_not_crash(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / ".mcp.json").write_text('{"mcpServers": {  not valid json ]]')
         f = AgentConfigExtractor().extract(RepoContext(d), {})   # must not raise
         self.assertIn("agent_surface_present", f)
 
     def test_no_agent_surface_is_empty(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "app.py").write_text("print('hi')")
         f = AgentConfigExtractor().extract(RepoContext(d), {})
         self.assertFalse(f["agent_surface_present"])
@@ -1753,19 +1761,19 @@ class LogInjectionTests(unittest.TestCase):
         self.assertFalse(self.rx.search("print('target: ' + req.query.x)"))
 
     def test_fires_in_server_file(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "server.js").write_text("function h(req,res){ logger.info('u: ' + req.query.name); }\n")
         s = SurfaceExtractor().extract(RepoContext(d), {"stack": {"languages": ["node"], "frameworks": ["express"]}})
         self.assertIn("log-injection", s["sinks"])
 
     def test_suppressed_on_client_file(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "Widget.tsx").write_text("export const W = () => { console.log('u:' + req.query.name); return null; }\n")
         s = SurfaceExtractor().extract(RepoContext(d), {"stack": {"languages": ["node"], "frameworks": ["express"]}})
         self.assertNotIn("log-injection", s["sinks"])
 
     def test_suppressed_on_non_web_repo(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "app.py").write_text("def h():\n    logging.info(f\"x={request.args.get('x')}\")\n")
         cli = SurfaceExtractor().extract(RepoContext(d), {"stack": {"languages": ["python"], "frameworks": []}})
         self.assertIn("log-injection", cli["sinks"])  # Explicit request data survives coarse stack gaps.
@@ -1858,7 +1866,7 @@ class EmitContextTests(unittest.TestCase):
         return rc, buf.getvalue()
 
     def test_emits_valid_sessionstart_envelope(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "app.py").write_text("import os\nos.system(input())\n")   # a command-injection sink
         rc, out = self._run(["emit-context", str(d)])
         self.assertEqual(rc, 0)
@@ -1869,7 +1877,7 @@ class EmitContextTests(unittest.TestCase):
         self.assertIn("Attack surface", ctx)
 
     def test_markdown_flag_prints_raw_block(self):
-        d = Path(tempfile.mkdtemp())
+        d = Path(_mkdtemp_dir())
         (d / "x.js").write_text("const x=1;\n")
         rc, out = self._run(["emit-context", str(d), "--markdown"])
         self.assertEqual(rc, 0)

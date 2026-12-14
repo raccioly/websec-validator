@@ -9,7 +9,8 @@ from dataclasses import replace
 import re
 
 from . import sql_flow
-from .syntax import MAX_EXPRESSION, call_expression, js_functions, split_arguments, without_comments
+from .syntax import (MAX_EXPRESSION, call_expression, js_functions, split_arguments,
+                     without_comments, without_regex_bodies as _without_regex_bodies)
 
 MAX_SOURCE_BYTES = 512 * 1024
 MAX_EVENTS = 2048
@@ -129,73 +130,6 @@ def _masked(source):
 def scope_limit(size):
     """Per-file scope budget: a floor for small files, proportional to size, hard-capped."""
     return min(max(MAX_SCOPES, size // SCOPE_BYTES), MAX_SCOPES_CAP)
-
-
-# Same string/comment boundaries as syntax.without_comments (backslash escapes any character,
-# including a newline); a regex literal is recognised only where JS grammar requires an operand.
-_LEXEME = re.compile(r'''["'`]|<!--|//|/\*|/''')
-_STRING = {quote: re.compile(quote + r'(?:\\.|[^' + quote + r'\\])*' + quote, re.S) for quote in '"\'`'}
-_REGEX_LITERAL = re.compile(r'/(?![*/])((?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n]){0,256}\]|[^/\\\[\n]){1,1024})/')
-_REGEX_PRECEDERS = frozenset('(,=:[!&|?{};+-~^')
-_REGEX_KEYWORDS = frozenset({'return', 'typeof', 'case', 'do', 'else', 'in', 'of', 'new', 'delete',
-                             'void', 'throw', 'yield', 'await', 'instanceof'})
-_TRAILING_WORD = re.compile(r'[\w$]+$')
-
-
-def _regex_operand(source, slash):
-    """True only where a `/` cannot be division: after an operator/opener or an operand keyword.
-
-    `)`, `]`, `}`, identifiers, numbers, `<`/`>` (JSX tags) and postfix `++`/`--` stay division, so
-    an ambiguous slash keeps the previous lexical treatment.
-    """
-    before = source[max(0, slash - 256):slash].rstrip()
-    if not before:
-        return slash < 256
-    last = before[-1]
-    if last in '+-' and before.endswith(('++', '--')):
-        return False
-    if last in _REGEX_PRECEDERS:
-        return True
-    word = _TRAILING_WORD.search(before)
-    # `obj.in / 2` is a property access followed by division, not a keyword.
-    return bool(word) and word[0] in _REGEX_KEYWORDS and before[word.start() - 1:word.start()] != '.'
-
-
-def _without_regex_bodies(source):
-    """Blank JS regex literal bodies, preserving offsets.
-
-    A quote or bracket inside `/'/g` or `/["']/` otherwise opens a phantom string that swallows
-    the rest of the file: every later assignment and sink is mis-scanned and the lane stops at the
-    expression bound. A literal regex body carries no data flow, so blanking it removes nothing.
-    """
-    if '/' not in source:
-        return source
-    chars, i = None, 0
-    while True:
-        match = _LEXEME.search(source, i)
-        if match is None:
-            break
-        i, token = match.start(), match[0]
-        if token in _STRING:
-            literal = _STRING[token].match(source, i)
-            if literal is None:
-                break  # unterminated: without_comments treats the remainder as the literal too
-            i = literal.end()
-        elif token in ('//', '/*', '<!--'):
-            closing = {'//': '\n', '/*': '*/', '<!--': '-->'}[token]
-            end = source.find(closing, i + len(token))
-            if end < 0:
-                break
-            i = end if token == '//' else end + len(closing)
-        else:
-            literal = _REGEX_LITERAL.match(source, i) if _regex_operand(source, i) else None
-            if literal is None:
-                i += 1
-                continue
-            chars = chars or list(source)
-            chars[literal.start(1):literal.end(1)] = ' ' * (literal.end(1) - literal.start(1))
-            i = literal.end()
-    return source if chars is None else ''.join(chars)
 
 
 def _scope_owner(scopes):

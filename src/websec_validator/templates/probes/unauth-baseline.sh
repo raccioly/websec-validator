@@ -12,13 +12,13 @@ set -uo pipefail
 source "$(dirname "$0")/_lib.bash" || exit 2
 
 ctx="$(dirname "$0")/probe-context.json"
-BASE="${TARGET:-$(python3 -c "import json;print(json.load(open('$ctx'))['target_base_url'])" 2>/dev/null)}"
+BASE="${TARGET:-$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["target_base_url"])' "$ctx" 2>/dev/null)}"
 if [ -z "${BASE:-}" ] || [ "${BASE#FILL}" != "$BASE" ]; then
   echo "Set TARGET=http://host:port (or fill target_base_url in probe-context.json)"; exit 2
 fi
 
 EPS=()   # (portable; macOS bash 3.2 lacks `mapfile`)
-while IFS= read -r line; do [ -n "$line" ] && EPS+=("$line"); done < <(python3 -c "import json;[print(e) for e in json.load(open('$ctx'))['endpoints']['writes']]" 2>/dev/null)
+while IFS= read -r line; do [ -n "$line" ] && EPS+=("$line"); done < <(python3 -c 'import json,sys;[print(e) for e in json.load(open(sys.argv[1]))["endpoints"]["writes"]]' "$ctx" 2>/dev/null)
 if [ "${#EPS[@]}" -eq 0 ]; then
   echo "No write endpoints in probe-context.json — add 'METHOD /path' lines under endpoints.writes."; exit 2
 fi
@@ -44,4 +44,4 @@ if [ "$ok" -eq 0 ] && [ "${#EPS[@]}" -gt 1 ]; then
   echo "  middleware may be erroring through. Configure a valid/dummy provider (or mock a"
   echo "  session) and re-run — if these flip to 401, the app is fine and the env was the bug."
 fi
-exit "$leads"
+exit $((leads > 0 ? 1 : 0))

@@ -74,7 +74,9 @@ TOOLS = [
 
 
 def _resolve(path: str) -> Path:
-    p = Path(path or "").expanduser().resolve()
+    if not isinstance(path, str) or not path.strip():
+        raise ValueError("path is required")
+    p = Path(path).expanduser().resolve()
     if not p.is_dir():
         raise ValueError(f"not a directory: {p}")
     expected = _HTTP_ROOT.get()
@@ -100,10 +102,16 @@ def _ledger_for(path: str, apply_policy: bool) -> tuple[dict, dict]:
     findings tool does); False builds the raw ledger (as the SARIF tool does).
     """
     root = _resolve(path)
-    facts = recon.build_facts(root, __version__, expected_root=_HTTP_ROOT.get())
-    supp = findings.load_suppressions(root) if apply_policy else []
-    acks = findings.load_acknowledgements(root) if apply_policy else []
+    expected = _HTTP_ROOT.get()
+    facts = recon.build_facts(root, __version__, expected_root=expected)
+    policy_ctx = recon.RepoContext(root, walk=False, expected_root=expected) if apply_policy else None
+    supp = findings.load_suppressions(root, context=policy_ctx) if apply_policy else []
+    acks = findings.load_acknowledgements(root, context=policy_ctx) if apply_policy else {}
     ledger = findings.build_ledger(facts, None, None, supp, acks)
+    from . import clusters, fpfilter
+    fpfilter.annotate(ledger, facts)
+    ledger["clusters"] = clusters.build(ledger)
+    ledger["cluster_summary"] = clusters.summary(ledger["clusters"], ledger.get("total", 0))
     try:
         from . import graph_enrich
         graph_enrich.enrich_ledger(ledger, root)
@@ -124,14 +132,25 @@ def tool_websec_sarif(a: dict) -> str:
 
 def tool_websec_briefing(a: dict) -> str:
     root = _resolve(a.get("path", ""))
-    facts = recon.build_facts(root, __version__, expected_root=_HTTP_ROOT.get())
+    expected = _HTTP_ROOT.get()
+    facts = recon.build_facts(root, __version__, expected_root=expected)
     det = scanners.detect(facts["stack"]["languages"], target=root)
     chosen = probes.applicable(facts)
     with tempfile.TemporaryDirectory() as td:
         manifest = probes.stage(chosen, Path(td), facts)
     # pass a ledger so the briefing's DAST-prediction section (§4b) is populated here too
-    ledger = findings.build_ledger(facts, None, None, findings.load_suppressions(root),
-                                   findings.load_acknowledgements(root))
+    policy_ctx = recon.RepoContext(root, walk=False, expected_root=expected)
+    ledger = findings.build_ledger(facts, None, None, findings.load_suppressions(root, context=policy_ctx),
+                                   findings.load_acknowledgements(root, context=policy_ctx))
+    from . import clusters, fpfilter
+    fpfilter.annotate(ledger, facts)
+    ledger["clusters"] = clusters.build(ledger)
+    ledger["cluster_summary"] = clusters.summary(ledger["clusters"], ledger.get("total", 0))
+    try:
+        from . import graph_enrich
+        graph_enrich.enrich_ledger(ledger, root)
+    except Exception:
+        pass
     return briefing.render(facts, det, [], manifest, None, ledger)
 
 
@@ -206,8 +225,14 @@ def process(req: dict, *, allowed_roots: tuple[Path, ...] | None = None,
                 if not isinstance(path, str) or not path.strip() or not Path(path).is_absolute():
                     raise ValueError("an absolute repository path is required")
                 resolved = Path(path).resolve()
-                if not any(resolved.is_relative_to(root) for root in allowed_roots):
+                matching_roots = [root for root in allowed_roots if resolved.is_relative_to(root)]
+                if not matching_roots:
                     raise ValueError("repository path is outside the configured scan roots")
+                if resolved.name.casefold() == ".local" or any(
+                        part.casefold() == ".local"
+                        for root in matching_roots
+                        for part in resolved.relative_to(root).parts):
+                    raise ValueError("private .local directory is outside scan scope")
                 if not resolved.is_dir():
                     raise ValueError("repository path must be an existing directory")
                 info = resolved.stat()
@@ -249,7 +274,8 @@ def serve(argv=None) -> int:
         try:
             req = json.loads(line)
         except json.JSONDecodeError:
-            continue  # malformed frame — skip rather than crash the server
+            _write(_msg(None, error={"code": -32700, "message": "parse error"}))
+            continue
         try:
             handle(req)
         except Exception as e:  # never let one bad request kill the loop
@@ -372,18 +398,28 @@ def make_http_server(host: str = "127.0.0.1", port: int = 8733, *,
             # An inactivity timeout alone can be defeated by dripping bytes forever.
             # This deadline covers the entire header/body receive phase, including
             # unauthenticated clients; it does not impose a deadline on recon work.
+            self._timer_lock = threading.Lock()
+            self._receive_done = False
             self._receive_timer = threading.Timer(HTTP_RECEIVE_TIMEOUT, self._expire_receive)
             self._receive_timer.daemon = True
             self._receive_timer.start()
 
+        def _cancel_receive_timer(self):
+            with self._timer_lock:
+                self._receive_done = True
+                self._receive_timer.cancel()
+
         def _expire_receive(self):
+            with self._timer_lock:
+                if self._receive_done:
+                    return
             try:
                 self.connection.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
 
         def finish(self):
-            self._receive_timer.cancel()
+            self._cancel_receive_timer()
             super().finish()
 
         def parse_request(self) -> bool:
@@ -410,7 +446,7 @@ def make_http_server(host: str = "127.0.0.1", port: int = 8733, *,
             origins = self.headers.get_all("Origin", [])
             if (len(hosts) != 1 or hosts[0].lower() not in authorities
                     or len(origins) > 1
-                    or (origins and origins[0] not in {"http://" + h for h in authorities})):
+                    or (origins and origins[0].lower() not in {"http://" + h for h in authorities})):
                 self._send(403, {"error": "untrusted Host or Origin"})
                 return False
             auth = self.headers.get_all("Authorization", [])
@@ -420,7 +456,7 @@ def make_http_server(host: str = "127.0.0.1", port: int = 8733, *,
             return True
 
         def do_GET(self):  # noqa: N802
-            self._receive_timer.cancel()
+            self._cancel_receive_timer()
             if self.path in ("/health", "/healthz"):
                 self._send(200, {"name": "websec-validator", "version": __version__,
                                  "transport": "http", "protocolVersion": PROTOCOL_VERSION})
@@ -437,10 +473,12 @@ def make_http_server(host: str = "127.0.0.1", port: int = 8733, *,
             if len(versions) > 1 or (versions and versions[0] not in HTTP_PROTOCOL_VERSIONS):
                 self._send(400, {"error": "unsupported MCP protocol version"})
                 return
-            if self.headers.get_content_type() != "application/json":
+            content_types = self.headers.get_all("Content-Type", [])
+            if len(content_types) != 1 or self.headers.get_content_type() != "application/json":
                 self._send(415, {"error": "Content-Type must be application/json"})
                 return
-            accepts = {item.strip().split(";", 1)[0] for item in self.headers.get("Accept", "").split(",")}
+            accept_raw = ",".join(self.headers.get_all("Accept", []))
+            accepts = {item.strip().split(";", 1)[0].lower() for item in accept_raw.split(",") if item.strip()}
             if not {"application/json", "text/event-stream"}.issubset(accepts):
                 self._send(406, {"error": "Accept must include application/json and text/event-stream"})
                 return
@@ -458,7 +496,7 @@ def make_http_server(host: str = "127.0.0.1", port: int = 8733, *,
             length = int(lengths[0])
             try:
                 raw = self.rfile.read(length)
-                self._receive_timer.cancel()
+                self._cancel_receive_timer()
                 if len(raw) != length:
                     self._send(400, {"error": "incomplete request body"})
                     return
@@ -482,9 +520,11 @@ def make_http_server(host: str = "127.0.0.1", port: int = 8733, *,
                 self._send(400 if msg.get("error", {}).get("code") == -32600 else 200, msg)
 
         def do_DELETE(self):  # noqa: N802
+            self._cancel_receive_timer()
             self._send(405, {"error": "sessions are not supported"}, Allow="POST")
 
         def do_OPTIONS(self):  # noqa: N802
+            self._cancel_receive_timer()
             self._send(405, {"error": "method not supported"}, Allow="POST")
 
         do_PUT = do_OPTIONS

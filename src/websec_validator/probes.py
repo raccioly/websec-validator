@@ -108,7 +108,7 @@ def _seed_hs256(text: str, facts: dict) -> str:
     seeded = "\n".join(f"    {json.dumps(lit)}," for lit in dict.fromkeys(lits))
     block = ("    # PROJECT-SPECIFIC START — seeded from this repo's insecure_secret_defaults (#8)\n"
              + seeded + "\n    # PROJECT-SPECIFIC END")
-    new, n = _re.subn(r"    # PROJECT-SPECIFIC START.*?# PROJECT-SPECIFIC END", block, text, flags=_re.S)
+    new, n = _re.subn(r"    # PROJECT-SPECIFIC START.*?# PROJECT-SPECIFIC END", lambda _m: block, text, flags=_re.S)
     return new if n else text
 
 
@@ -158,6 +158,15 @@ def applicable(facts: dict) -> list:
     if any(f.get("attack_class") in ("entitlement-revocation-bypass", "missing-usage-cap")
            for f in (facts.get("integrations") or {}).get("findings", [])):
         chosen += ["entitlement-abuse"]
+    stack_ds = {str(d).lower() for d in (facts.get("stack") or {}).get("datastores", [])}
+    if ("aws" in stack_ds or "r2-object-store" in stack_ds
+            or any("s3" in str(f.get("kind", "")).lower() or "s3://" in str(f.get("detail", "")).lower()
+                   for f in (facts.get("iac_ci") or {}).get("findings", []))):
+        chosen += ["s3-assess"]
+    if ((facts.get("pii_exposure") or {}).get("findings")
+            or (facts.get("pii_exposure") or {}).get("masking_helpers")
+            or (facts.get("llm_security") or {}).get("findings")):
+        chosen += ["dlp-bypass-offline"]
 
     seen, ordered = set(), []
     for k in chosen:
@@ -210,7 +219,7 @@ def stage(chosen: list, outdir: Path, facts: dict | None = None) -> list:
     facts = facts or {}
 
     ctx = build_context(facts)
-    (dest / "probe-context.json").write_text(json.dumps(ctx, indent=2) + "\n")
+    (dest / "probe-context.json").write_text(json.dumps(ctx, indent=2) + "\n", encoding="utf-8")
     tgt = (facts.get("routes") or {}).get("targeting", {})
 
     manifest = [{"key": "_context", "file": "probes/probe-context.json",
@@ -218,10 +227,11 @@ def stage(chosen: list, outdir: Path, facts: dict | None = None) -> list:
     src_root = resources.files("websec_validator").joinpath("templates/probes")
     # always ship the shared helper the Python probes import (load context + env auth)
     try:
-        (dest / "_lib.py").write_text(src_root.joinpath("_lib.py").read_text())
-        (dest / "_lib.bash").write_text(src_root.joinpath("_lib.bash").read_text())
-    except Exception:
-        pass
+        (dest / "_lib.py").write_text(src_root.joinpath("_lib.py").read_text(encoding="utf-8"), encoding="utf-8")
+        (dest / "_lib.bash").write_text(src_root.joinpath("_lib.bash").read_text(encoding="utf-8"), encoding="utf-8")
+    except Exception as e:
+        manifest.append({"key": "_lib", "file": "probes/_lib", "status": f"stage-error: {e}"})
+    import os as _os
     for key in chosen:
         fname, attack, needs = PROBES[key]
         targets = (tgt.get(_TARGET_KEYS[key], []) if key in _TARGET_KEYS else [])[:15]
@@ -236,7 +246,10 @@ def stage(chosen: list, outdir: Path, facts: dict | None = None) -> list:
                 text = f"{shebang}\n{_BANNER}{rest}"
             else:
                 text = _BANNER + text
-            (dest / fname).write_text(text)
+            out_probe = dest / fname
+            out_probe.write_text(text, encoding="utf-8")
+            if fname.endswith(".sh") and _os.name == "posix":
+                out_probe.chmod(0o755)
             manifest.append({"key": key, "file": f"probes/{fname}", "attack_class": attack,
                              "agent_must_supply": needs, "targets": targets})
         except Exception as e:

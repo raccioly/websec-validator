@@ -15,7 +15,9 @@ if [ "${URL#FILL}" != "$URL" ] || [ "${KEY#FILL}" != "$KEY" ]; then
 fi
 python3 - "$URL" "$KEY" <<'PY'
 import base64, json, sys
+import _lib
 url, key = sys.argv[1], sys.argv[2]
+_lib.guard_request("GET", url)
 host = url.split("//", 1)[1].split("/", 1)[0]
 realtime = url.replace("appsync-api", "appsync-realtime-api").replace("https://", "wss://")
 hdr = base64.b64encode(json.dumps({"host": host, "x-api-key": key}).encode()).decode()

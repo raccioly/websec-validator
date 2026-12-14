@@ -1,6 +1,8 @@
 """OpenAPI contract analysis — shadow (undocumented) endpoints + spec hygiene."""
 
+import atexit
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -13,6 +15,7 @@ from websec_validator import openapi  # noqa: E402
 
 def _repo(files: dict) -> Path:
     d = Path(tempfile.mkdtemp())
+    atexit.register(shutil.rmtree, d, True)
     for rel, text in files.items():
         p = d / rel
         p.parent.mkdir(parents=True, exist_ok=True)

@@ -65,7 +65,7 @@ def _projected_binding(code: str, position: int, argument: str, scopes: list[dic
         return False
     body = code[scope["body_start"]:scope["end"]]
     name = re.escape(argument)
-    if len(re.findall(r"\b" + re.escape(name) + r"\b", body)) != 2:
+    if len(re.findall(r"\b" + name + r"\b", body)) != 2:
         return False
     prefix = code[scope["body_start"]:position]
     required = {name.lower() for name in PII_FIELD.findall(code)}
@@ -186,7 +186,8 @@ class PiiExposureExtractor(Extractor):
             scrubbed = PII_NONCARRIER.sub("  ", text)
             if not PII_FIELD.search(scrubbed):
                 continue
-            code = without_comments(text)
+            _suffix = ("." + rel.rsplit(".", 1)[-1].lower()) if "." in rel.rsplit("/", 1)[-1] else ""
+            code = without_comments(text, _suffix)
             scopes = js_functions(code)
             for response in RES_RAW.finditer(code):
                 if len(raw_leaks) >= 30:

@@ -72,8 +72,28 @@ def _read_body(resp, limit: int):
         return None
 
 
+def _validate_http_url(url: str) -> None:
+    import urllib.parse
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        parsed.port
+    except ValueError:
+        raise ValueError("dynamic probe requires an unambiguous HTTP(S) URL") from None
+    if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+            or parsed.username is not None or parsed.password is not None
+            or "\\" in url or any(ord(c) < 33 for c in url)):
+        raise ValueError("dynamic probe requires an unambiguous HTTP(S) URL")
+
+
+def _join_target(target: str, path: str) -> str:
+    if not isinstance(path, str) or not path.startswith("/") or path.startswith("//"):
+        raise ValueError("probe path must be a relative path starting with /")
+    return target.rstrip("/") + path
+
+
 def _request(method: str, url: str, token: str | None, timeout: int = 20,
              data: bytes | None = None, cookie: str | None = None):
+    _validate_http_url(url)
     if method.upper() not in {"GET", "HEAD", "OPTIONS"} and not is_localhost(url):
         raise ValueError("mutating probes require localhost; no request sent")
     headers = {"Accept": "application/json"}
@@ -88,12 +108,22 @@ def _request(method: str, url: str, token: str | None, timeout: int = 20,
         # NOTE: do NOT follow redirects — see _NoRedirect. A 3xx must reach the callers as a 3xx so a
         # redirect-to-login reads as "blocked", never as the endpoint being open.
         r = _NO_REDIRECT_OPENER.open(req, timeout=timeout)
-        return r.status, _read_body(r, 4000)
+        try:
+            return r.status, _read_body(r, 4000)
+        finally:
+            close = getattr(r, "close", None)
+            if callable(close):
+                close()
     except urllib.error.HTTPError as e:
-        # An HTTPError IS the answer (401/403/307/404 all decide a verdict) — never lose the status
-        # because the BODY could not be read. See _read_body: an exception raised inside this handler
-        # would NOT be caught by the sibling `except Exception` below and would kill the whole run.
-        return e.code, _read_body(e, 1000)
+        try:
+            # An HTTPError IS the answer (401/403/307/404 all decide a verdict) — never lose the status
+            # because the BODY could not be read. See _read_body: an exception raised inside this handler
+            # would NOT be caught by the sibling `except Exception` below and would kill the whole run.
+            return e.code, _read_body(e, 1000)
+        finally:
+            close = getattr(e, "close", None)
+            if callable(close):
+                close()
     except Exception as e:
         return None, type(e).__name__
 
@@ -120,8 +150,9 @@ def mint(cfg: dict, role: str) -> dict:
     # `password` keeps working unchanged because that is simply one such shape.
     credentials = {key: value for key, value in r.items() if not str(key).startswith("_")}
     body = json.dumps(credentials or {"email": r.get("email"), "password": r.get("password")}).encode()
-    req = urllib.request.Request(cfg["target"] + cfg.get("login_path", "/api/auth/login"),
-                                 data=body, headers={"Content-Type": "application/json"})
+    login_url = _join_target(str(cfg["target"]), str(cfg.get("login_path", "/api/auth/login")))
+    _validate_http_url(login_url)
+    req = urllib.request.Request(login_url, data=body, headers={"Content-Type": "application/json"})
     try:
         # Use the SHARED no-redirect opener (bug-208 discipline). urlopen would FOLLOW a login
         # redirect: a 302 → /dashboard replays as a GET with the credentials dropped, and whatever
@@ -129,8 +160,19 @@ def mint(cfg: dict, role: str) -> dict:
         # the whole BOLA matrix then runs against two fake tenants. A login that redirects instead of
         # returning JSON is a configuration error we must REPORT, not silently follow.
         resp = _NO_REDIRECT_OPENER.open(req, timeout=20)
-        d = json.load(resp)
+        try:
+            raw = resp.read(1024 * 1024 + 1)
+            if len(raw) > 1024 * 1024:
+                raise ValueError("login response exceeded 1 MiB cap")
+            d = json.loads(raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw)
+        finally:
+            close = getattr(resp, "close", None)
+            if callable(close):
+                close()
     except urllib.error.HTTPError as e:
+        close = getattr(e, "close", None)
+        if callable(close):
+            close()
         if e.code in (301, 302, 303, 307, 308):
             # Only say what the config can actually do: there is no field that accepts a
             # pre-issued token — every role is minted by POSTing its credentials to login_path.
@@ -144,7 +186,8 @@ def mint(cfg: dict, role: str) -> dict:
     except Exception as e:
         return {"error": "login failed", "error_kind": type(e).__name__}
     token = _dig(d, cfg.get("token_json_path", "tokens.accessToken"))
-    user = _dig(d, cfg.get("user_json_path", "user")) or {}
+    user_raw = _dig(d, cfg.get("user_json_path", "user"))
+    user = user_raw if isinstance(user_raw, dict) else {}
     # A login response need not echo the user object; fall back to the credential we sent so the
     # two identities remain distinguishable in the report either way.
     identity = user.get("email") or credentials.get("email") or credentials.get("username")
@@ -273,7 +316,7 @@ def cross_tenant_bola(cfg: dict, facts: dict) -> dict:
             and identities["agentA"].get("value") != identities["agentB"].get("value")):
         passes = []
         for agent, name in ((a, "agentA"), (b, "agentB")):
-            code, body = _request("GET", cfg["target"] + identity_path, agent["token"])
+            code, body = _request("GET", _join_target(cfg["target"], identity_path), agent["token"])
             passes.append(code == 200 and _marker_matches(body, identities.get(name)))
         identity_ok = all(passes)
 
@@ -282,14 +325,14 @@ def cross_tenant_bola(cfg: dict, facts: dict) -> dict:
     for path in endpoints:
         markers = (controls.get("resources") or {}).get(path) or {}
         for atk, vic, victim_name, direction in ((a, b, "agentB", "A→B"), (b, a, "agentA", "B→A")):
-            url = cfg["target"] + path.replace("{" + param + "}", str(vic["tenant"]))
+            url = _join_target(cfg["target"], path.replace("{" + param + "}", str(vic["tenant"])))
             marker = markers.get(victim_name)
             owner_ok, private_ok = False, False
             if identity_ok and marker and markers.get("agentA") != markers.get("agentB"):
                 owner_code, owner_body = _request("GET", url, vic["token"])
                 owner_ok = owner_code == 200 and _marker_matches(owner_body, marker)
                 anon_code, _ = _request("GET", url, None)
-                private_ok = anon_code in (401, 403, 404)
+                private_ok = anon_code in _GATED_CODES or anon_code == 404
             code, body = _request("GET", url, atk["token"])
             controlled = identity_ok and owner_ok and private_ok
             state, verdict = "inconclusive", "investigate"
@@ -382,7 +425,7 @@ def unauth_reachability(target: str, facts: dict, max_endpoints: int = 50) -> di
     results, skipped = [], [e.get("path") for e in (facts.get("routes") or {}).get("endpoints", [])
                             if e.get("method") == "GET" and SIDE_EFFECTING.search(e.get("path", ""))]
     for path in eps:
-        code, body = _request("GET", target + path, token=None, timeout=15)
+        code, body = _request("GET", _join_target(target, path), token=None, timeout=15)
         n = len(body) if isinstance(body, str) else 0
         if code in (401, 403):
             verdict = "protected"
@@ -459,7 +502,7 @@ def write_auth_enforcement(target: str, facts: dict, max_endpoints: int = 80) ->
 
     results = []
     for method, path in eps:
-        url = target + re.sub(r"\{[^}]+\}", "websec-nonexistent-id", path)
+        url = _join_target(target, re.sub(r"\{[^}]+\}", "websec-nonexistent-id", path))
         code, body = _request(method, url, token=None, data=b"{}")
         if code in (401, 403):
             verdict = "auth-enforced"
@@ -507,11 +550,16 @@ def write_auth_enforcement(target: str, facts: dict, max_endpoints: int = 80) ->
         "results": results,
         "endpoints_over_cap": over_cap,
         "fail_open_suspected": fail_open,
-        "authn_trustworthy": bool(results) and not (fail_open or unreachable) and all(r["state"] == "blocked" for r in results),
-        "warning": FAIL_OPEN_WARNING if fail_open else "",
-        "summary": f"{enforced}/{len(results)} write endpoints enforce auth · "
-                   f"{len(candidates)} unauthenticated response candidate(s) · "
-                   f"{sum(r['state'] == 'inconclusive' for r in results)} inconclusive"
+        "authn_trustworthy": bool(results) and not (fail_open or unreachable or over_cap)
+                               and all(r["state"] == "blocked" for r in results),
+        "warning": (f"⚠ TARGET UNREACHABLE — every request to {target} failed at the transport layer. "
+                    "This is NOT a clean result: nothing was tested."
+                    if unreachable else (FAIL_OPEN_WARNING if fail_open else "")),
+        "summary": (f"⚠ TARGET UNREACHABLE — {len(results)} endpoint(s) failed at transport layer; this is NOT an all-clear"
+                    if unreachable else
+                    f"{enforced}/{len(results)} write endpoints enforce auth · "
+                    f"{len(candidates)} unauthenticated response candidate(s) · "
+                    f"{sum(r['state'] == 'inconclusive' for r in results)} inconclusive")
                    + (f"  ·  ⚠ {over_cap} more over the {max_endpoints}-endpoint cap NOT tested" if over_cap else "")
                    + ("  ·  ⚠ FAIL-OPEN SUSPECTED — results untrustworthy" if fail_open else ""),
     }
@@ -557,7 +605,7 @@ def forged_token_bypass(target: str, facts: dict, cookie_names=None,
 
     results, bypassed, candidates = [], [], []
     for method, path in targets:
-        url = target + path
+        url = _join_target(target, path)
         body = b"{}" if method in WRITE_VERBS else None
         base_code, _ = _request(method, url, token=None, data=body)
         if base_code not in _GATED_CODES:

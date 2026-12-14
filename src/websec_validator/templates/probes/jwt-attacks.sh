@@ -32,7 +32,7 @@ check() {
 }
 echo "=== JWT attacks vs $TEST_URL ==="
 code=$(curl -s -o /dev/null -w '%{http_code}' "$TEST_URL" -H "Authorization: Bearer $ACCESS_TOKEN"); check "sanity (legit token)" "200" "$code"
-DECODED_P=$(echo "$P" | python3 -c "import sys,base64; d=sys.stdin.read(); print(base64.urlsafe_b64decode(d+'=='*(4-len(d)%4)).decode())" 2>/dev/null || echo '{}')
+DECODED_P=$(printf '%s' "$P" | python3 -c "import sys,base64; d=sys.stdin.read(); print(base64.urlsafe_b64decode(d+'=='*((-len(d))%4)).decode())" 2>/dev/null || echo '{}')
 
 NEW_H=$(printf '{"alg":"none","typ":"JWT"}' | b64url); code=$(curl -s -o /dev/null -w '%{http_code}' "$TEST_URL" -H "Authorization: Bearer ${NEW_H}.${P}."); check "alg:none bypass" "401" "$code"
 HS=$(printf '{"alg":"HS256","typ":"JWT"}' | b64url)
@@ -53,8 +53,9 @@ code=$(curl -s -o /dev/null -w '%{http_code}' "$TEST_URL" -H "Authorization: Bea
 code=$(curl -s -o /dev/null -w '%{http_code}' "$TEST_URL" -H "Authorization: Bearer not-a-jwt"); check "garbage token" "401" "$code"
 
 if [ -n "${REFRESH_TOKEN:-}" ]; then
-  curl -s -o /dev/null -X POST "$TARGET${LOGOUT_PATH:-/api/auth/logout}" -H "Authorization: Bearer $ACCESS_TOKEN" -H 'content-type: application/json' -d "{\"refreshToken\":\"$REFRESH_TOKEN\"}" || true
-  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$TARGET${REFRESH_PATH:-/api/auth/refresh}" -H 'content-type: application/json' -d "{\"refreshToken\":\"$REFRESH_TOKEN\"}")
+  rt_body=$(python3 -c 'import json,sys;print(json.dumps({"refreshToken":sys.argv[1]}))' "$REFRESH_TOKEN")
+  curl -s -o /dev/null -X POST "$TARGET${LOGOUT_PATH:-/api/auth/logout}" -H "Authorization: Bearer $ACCESS_TOKEN" -H 'content-type: application/json' -d "$rt_body" || true
+  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$TARGET${REFRESH_PATH:-/api/auth/refresh}" -H 'content-type: application/json' -d "$rt_body")
   [ "$code" = "401" ] && echo "  PASS  refresh-after-logout         (invalidated)" || echo "  WARN  refresh-after-logout actual:$code (stateless replay? document the tradeoff)"
 fi
 

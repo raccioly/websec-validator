@@ -372,7 +372,7 @@ def load_report(path: Path, target: Path, *, excludes=(), include_fixtures=False
                             catalog.append(_rule_metadata(rule))
                         except (Invalid, ValueError, TypeError) as error:
                             gap(f"run {run_index}: invalid rule metadata: {error}")
-                    scope = {"driver": driver["name"], "component": _text(component.get("name"), "component name", empty=False),
+                    scope = {"driver": _text(driver["name"], "driver name"), "component": _text(component.get("name"), "component name", empty=False),
                                                "guid": _text(component.get("guid", ""), "component GUID"),
                                                "version": _text(component.get("semanticVersion", component.get("version", "")), "component version"),
                                                "rules": catalog,
@@ -444,18 +444,25 @@ def load_report(path: Path, target: Path, *, excludes=(), include_fixtures=False
                             if kind == "fail":
                                 severity = "CRITICAL" if score >= 9 else "HIGH" if score >= 7 else "MEDIUM" if score >= 4 else "LOW" if score > 0 else "INFO"
                         locations = []
+                        saw_excluded = False
+                        saw_rejected = False
                         native_locations = _array(result.get("locations", []), "result locations")
                         for location in native_locations[:100]:
                             try:
                                 locations.append(_location(location, run, excludes, include_fixtures))
                             except Excluded:
+                                saw_excluded = True
                                 gap("locations excluded by source scope", kind="sarif_scope", execution=False, loss=False)
                             except (Invalid, UnicodeError, ValueError) as error:
+                                saw_rejected = True
                                 gap(f"run {run_index} result {result_index}: {error}")
                         if len(native_locations) > 100:
                             gap("primary location count limit exceeded")
                         if native_locations and not locations:
-                            report["counts"]["excluded"] += 1
+                            if saw_rejected and not saw_excluded:
+                                report["counts"]["rejected"] = report["counts"].get("rejected", 0) + 1
+                            else:
+                                report["counts"]["excluded"] += 1
                             continue
                         primary = locations[0] if locations else {"file": "", "line": 0}
                         native_fps = _maps(result.get("partialFingerprints", {}), "partial fingerprint")

@@ -43,6 +43,8 @@ def _git(target: Path, *args: str, timeout: int = 60):
 def compute(target: Path, ref: str) -> dict:
     """→ {base, files:{rel: [(start,end), …]}, error}. `files` holds ADDED/modified line ranges."""
     base = (ref or "").strip()
+    if base.startswith("-"):
+        return {"base": base, "error": "invalid diff ref: cannot start with '-'", "files": {}}
     if base.endswith("..HEAD"):
         base = base[: -len("..HEAD")].rstrip(".")            # accept `main..HEAD` / `main...HEAD`
     if not base:
@@ -98,12 +100,15 @@ def compute(target: Path, ref: str) -> dict:
 
 
 def _norm(p: str) -> str:
-    return (p or "").replace("\\", "/").lstrip("./")
+    clean = (p or "").replace("\\", "/")
+    while clean.startswith("./"):
+        clean = clean[2:]
+    return clean
 
 
 def in_scope(location: str, scope: dict) -> str:
     """file-level verdict for a finding location: 'in-changed-file' | 'untouched'."""
-    loc = _norm(str(location).split(":")[0])
+    loc = _norm(re.sub(r":L?\d+(?::\d+)?$", "", str(location)))
     if not loc:
         return "untouched"
     return "in-changed-file" if loc in {_norm(f) for f in scope.get("files", {})} else "untouched"
@@ -112,7 +117,7 @@ def in_scope(location: str, scope: dict) -> str:
 def line_in_hunk(location: str, line: int, scope: dict) -> bool:
     """True when a finding's LINE falls inside an added/modified hunk — the validation the LLM
     reviewers skip. Only meaningful for findings that carry a line (static scanner hits)."""
-    loc = _norm(str(location).split(":")[0])
+    loc = _norm(re.sub(r":L?\d+(?::\d+)?$", "", str(location)))
     for f, ranges in (scope.get("files", {}) or {}).items():
         if _norm(f) == loc:
             return any(a <= int(line) <= b for a, b in ranges)
@@ -136,11 +141,15 @@ def annotate(ledger: dict, scope: dict) -> dict:
             if cand and in_scope(cand, scope) == "in-changed-file":
                 state = "in-changed-file"
                 # a location like "src/a.ts:42" carries a line — validate it against the hunks
-                for c in candidates:
-                    if c and ":" in str(c):
-                        tail = str(c).rsplit(":", 1)[-1]
-                        if tail.isdigit() and line_in_hunk(c, int(tail), scope):
-                            state = "in-changed-hunk"
+                raw_line = f.get("line")
+                if isinstance(raw_line, int) and not isinstance(raw_line, bool) and raw_line > 0 and line_in_hunk(cand, raw_line, scope):
+                    state = "in-changed-hunk"
+                else:
+                    for c in candidates:
+                        if c and ":" in str(c):
+                            tail = str(c).rsplit(":", 1)[-1]
+                            if tail.isdigit() and line_in_hunk(c, int(tail), scope):
+                                state = "in-changed-hunk"
                 break
         f["diff_state"] = state
         if state.startswith("in-changed"):

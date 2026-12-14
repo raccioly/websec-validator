@@ -99,7 +99,9 @@ def redact(finding: dict, *, include_snippet: bool = False) -> dict:
     if isinstance(calibrated, dict):
         body["calibrated"] = {k: calibrated[k] for k in ("p", "n", "basis") if k in calibrated}
     # Language without location: the extension is the useful signal for a detector bug.
-    body["file_extension"] = _extension(finding.get("file"))
+    raw_file = finding.get("file") or finding.get("location") or ""
+    raw_file = re.sub(r":L?\d+(?::\d+)?$", "", str(raw_file))
+    body["file_extension"] = _extension(raw_file)
     if include_snippet:
         for key in _SNIPPET_FIELDS:
             value = finding.get(key)

@@ -24,6 +24,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from . import calibration
+from ._ignore_match import _path_match, _pattern_kind
 
 # attack class → authoritative citations + a remediation pattern
 STANDARDS = {
@@ -150,6 +151,8 @@ STANDARDS = {
     "csrf": (["CWE-352 Cross-Site Request Forgery"], "ASVS V4.2.2", ["API8:2023 Misconfiguration"]),
     "subresource-integrity": (["CWE-829 Inclusion of Functionality from Untrusted Control Sphere"], "ASVS V14.2.3",
                               ["API8:2023 Misconfiguration"]),
+    "tls-verification": (["CWE-345 Insufficient Verification of Data Authenticity", "CWE-693 Protection Mechanism Failure"],
+                         "ASVS V9.2.1", ["API8:2023 Misconfiguration"]),
     "cookie-authz": (["CWE-565 Reliance on Cookies Without Validation", "CWE-602 Client-Side Enforcement of Server-Side Security"],
                      "ASVS V3.4", ["API1:2023 BOLA", "API5:2023 BFLA"]),
     "claim-authz": (["CWE-639 Authorization Bypass Through User-Controlled Key", "CWE-807 Reliance on Untrusted Inputs in a Security Decision"],
@@ -350,6 +353,9 @@ REMEDIATION = {
     "subresource-integrity": "Pin the external resource to an exact version and add a Subresource-Integrity "
                              "`integrity=` hash + `crossorigin`, or self-host it, and constrain it with a CSP so a "
                              "CDN/package compromise can't run arbitrary JS in your origin.",
+    "tls-verification": "Enable TLS certificate verification (`verify=True` / `rejectUnauthorized: true` / "
+                        "`InsecureSkipVerify: false`); trust a custom CA bundle via `ca` / `SSL_CERT_FILE` "
+                        "instead of disabling validation.",
     "cookie-authz": "Never make an authorization decision on an unsigned/unverified cookie — bind access to a "
                     "signed value (read it from the verified session JWT, or HMAC the cookie) and re-derive on the "
                     "server; treat client cookies as untrusted hints only.",
@@ -407,6 +413,16 @@ REMEDIATION = {
     "agent-mcp-unpinned-server": "Pin every MCP server to an exact version or git sha and vet its source — an "
                                  "unpinned `npx`/`uvx` server is a rug-pull/typosquat foothold with code execution in "
                                  "your agent's context. Prefer a locally-installed, lockfile-tracked server.",
+    "command-injection": "Never build shell commands from user input; use parameterized process APIs (`execFile` / `subprocess.run(..., shell=False)` with an argument list) and validate allowed arguments.",
+    "insecure-deserialization": "Never deserialize untrusted data with unsafe formats (`pickle`, `yaml.unsafe_load`, native JS/Java serialization); use safe JSON or explicit schema-validated parsers.",
+    "mass-assignment": "Explicitly pick allowed request fields before passing data to ORM create/update calls; never pass raw `req.body` or **kwargs directly into model constructors or updates.",
+    "open-redirect": "Allow-list redirect destinations against known relative paths or server-configured origins; never pass request parameters/headers directly to `redirect()` or `Location`.",
+    "path-traversal": "Resolve paths against a fixed base directory, verify `resolved.is_relative_to(base)`, and reject `..`, null bytes, and absolute segments before reading or writing.",
+    "prototype-pollution": "Never deep-merge or assign dynamically keyed properties (`__proto__`, `constructor`, `prototype`) from untrusted objects; use `Map`, `Object.create(null)`, or schema validation.",
+    "sast": "Review the tainted data flow from entry point to sink, add strict input validation/encoding at the boundary, and replace the unsafe API with a parameterized alternative.",
+    "sqli": "Use parameterized queries / prepared statements (bind parameters, never string concatenation or template interpolation) for every SQL statement.",
+    "ssti": "Never compile user-supplied strings as template source; pass user values as template data variables with auto-escaping enabled.",
+    "xxe": "Disable DTDs and external entity resolution (`resolve_entities=False`, `FEATURE_DISALLOW_DOCTYPE_DECL`) in every XML parser configuration.",
 }
 _DEFAULT_REM = "Review and remediate per the cited standard."
 
@@ -450,7 +466,7 @@ def _ignore_inputs(repo_root: Path, *, include_cwd: bool = False, context=None):
         roots.append((Path.cwd(), "explicit-legacy-cwd"))
     for root, source in roots:
         try:
-            ctx = context if source == "target" and context is not None else RepoContext(root)
+            ctx = context if source == "target" and context is not None else RepoContext(root, walk=False)
             text = ctx.text(ctx.root / ".websec-ignore", max_bytes=64 * 1024)
             yield text, {"path": str(ctx.root / ".websec-ignore"), "source": source,
                          "read_complete": not any(row.get("path") == ".websec-ignore" for row in ctx.skipped_files),
@@ -617,17 +633,7 @@ def to_claimspec_ignore(repo_root: Path, *, include_cwd: bool = False, context=N
 # the legacy rule is counted, recorded in the ledger and named in a stderr warning that gives the
 # exact replacement line — the ambiguity is surfaced instead of silently changing what gates.
 _LOCATION_LINE_SUFFIX = re.compile(r":L?\d+(?::\d+)?$")
-_PATTERN_EXT = re.compile(r"\.[A-Za-z0-9_-]{1,10}$")
 _LEGACY_RECORD_LIMIT = 200
-
-
-def _pattern_kind(pattern: str) -> str:
-    text = pattern.strip()
-    if text.lower().startswith("category:"):
-        return "category"
-    if "/" in text or any(c in text for c in "*?[") or _PATTERN_EXT.search(text):
-        return "path"
-    return "word"
 
 
 # Recon findings name their file inside the location text: `VITE_KEY  (src/app.ts)`,
@@ -659,26 +665,6 @@ def _finding_path(f) -> str:
     """The single most specific file path of a finding (for replacement suggestions)."""
     paths = _finding_paths(f)
     return next((p for p in paths if " " not in p), paths[0] if paths else "")
-
-
-def _path_match(pattern: str, path: str) -> bool:
-    pat = pattern.strip().replace("\\", "/").lower()
-    anchored = pat.startswith("/")
-    pat = pat.lstrip("/")
-    while pat.startswith("**/"):
-        pat, anchored = pat[3:], False
-    dir_only = pat.endswith("/")
-    pat = pat.rstrip("/")
-    parts = [part for part in path.lower().split("/") if part]
-    if not pat or not parts:
-        return False
-    for start in ([0] if anchored else range(len(parts))):
-        for end in range(start + 1, len(parts) + 1):
-            if dir_only and end == len(parts):
-                continue
-            if fnmatch.fnmatchcase("/".join(parts[start:end]), pat):
-                return True
-    return False
 
 
 def _strict_match(f, pattern: str, kind: str) -> bool:
@@ -1025,13 +1011,15 @@ def build_ledger(facts: dict, unified: dict | None, dynamic: dict | None = None,
             # The ledger's categorical policy currently has no UNKNOWN bucket.
             # Route conservatively and retain the actual unknown producer label.
             conf = native_confidence if native_confidence != "UNKNOWN" else "LOW"
+        elif t.get("confidence_basis") and isinstance(t.get("confidence"), str) and t["confidence"] in CONF_RANK:
+            conf = t["confidence"]
         _tfile = (t.get("file", "") or "").replace("\\", "/")
         _title = t.get("title", cat)
         # any scanner JWT hit (gitleaks/trivy → `secret`, semgrep → `sast`) on an anon-key file is the
         # intended-public Supabase key — downgrade regardless of the tool's category.
         if (not t.get("sarif") and cat in ("secret", "sast") and ("jwt" in _title.lower() or "web token" in _title.lower())
-                and any(_tfile.endswith(a) for a in _sb_anon)
-                and not any(_tfile.endswith(a) for a in _sb_svc)):
+                and any(_tfile == a or _tfile.endswith("/" + a.lstrip("/")) for a in _sb_anon)
+                and not any(_tfile == a or _tfile.endswith("/" + a.lstrip("/")) for a in _sb_svc)):
             out.append(_f(_title, f"static-{cat}", "client-exposure", "INFO", "LOW", t.get("file", ""),
                           [{"layer": "static", "detail": f"{'+'.join(t.get('tools', []))}: {_title}"},
                            {"layer": "recon", "detail": "decoded → a Supabase ANON/publishable key (role:anon) "
@@ -1048,8 +1036,11 @@ def build_ledger(facts: dict, unified: dict | None, dynamic: dict | None = None,
             scanner_finding["native_confidence"] = native_confidence
             if isinstance(t.get("cwe"), str) and re.fullmatch(r"CWE-[1-9][0-9]{0,5}", t["cwe"]):
                 scanner_finding["native_cwe"] = t["cwe"]
-                scanner_finding["standards"]["cwe"] = list(dict.fromkeys(
-                    scanner_finding["standards"]["cwe"] + [t["cwe"]]))
+                if cls == "sast":
+                    scanner_finding["standards"]["cwe"] = [t["cwe"]]
+                else:
+                    scanner_finding["standards"]["cwe"] = list(dict.fromkeys(
+                        scanner_finding["standards"]["cwe"] + [t["cwe"]]))
         # bug-218: carry WHICH gitleaks surface produced the hit (git history vs working tree)
         # through to the ledger. "is this already committed, or only in my tree right now?" changes
         # the remediation, and it is the whole point of running both passes.
@@ -1067,7 +1058,10 @@ def build_ledger(facts: dict, unified: dict | None, dynamic: dict | None = None,
             tags = t["sarif"].get("rule_properties", {}).get("tags", [])
             cwes = ["CWE-" + str(int(match[1])) for tag in tags if isinstance(tag, str)
                     for match in re.finditer(r"\bCWE-(0*[1-9][0-9]{0,5})\b", tag, re.I)] if isinstance(tags, list) else []
-            scanner_finding["standards"]["cwe"] = sorted(set(scanner_finding["standards"]["cwe"] + cwes))
+            if cwes and cls == "sast":
+                scanner_finding["standards"]["cwe"] = sorted(set(cwes))
+            else:
+                scanner_finding["standards"]["cwe"] = sorted(set(scanner_finding["standards"]["cwe"] + cwes))
         for key in ("rule_id", "rule", "check_id", "package", "pkg", "cve", "vulnerability_id", "resource",
                     "installed", "fixed", "ecosystem", "advisory_aliases",
                     # dependency_fix: the version to move to, where to change it, and a binary flag.
@@ -1105,6 +1099,8 @@ def build_ledger(facts: dict, unified: dict | None, dynamic: dict | None = None,
                                "limitations": row.get("limitations", [])}])
         profile_finding.update({key: row[key] for key in ("rule_id", "semantic_id", "file", "service_id", "profile_id",
                                                          "remediation", "limitations") if key in row})
+        if type(row.get("line")) is int and row["line"] > 0:
+            profile_finding["line"] = row["line"]
         # The profile supplies CWE evidence only; do not invent ASVS or mobile-standard mappings.
         profile_finding["standards"] = {"cwe": [row["cwe"]] if row.get("cwe") else []}
         out.append(profile_finding)
@@ -1129,13 +1125,20 @@ def build_ledger(facts: dict, unified: dict | None, dynamic: dict | None = None,
         attack = _SINK_ATTACK.get(row.get("attack_class", sink_class), row.get("attack_class", sink_class))
         # #243: a request parameter concatenated straight into SQL text is a HIGH lead, not a pattern hit.
         bound = bool(row.get("request_bound")) and sink_class in ("sql-injection", "ssrf")
-        finding = _f(f"{sink_class} sink", "attack-surface", attack, "HIGH" if bound else "MEDIUM",
+        occ_sev = "HIGH" if bound else "MEDIUM"
+        occ_ev = [{"layer": "recon", "detail": f"{row.get('source', 'untrusted input')} reaches {row.get('sink', sink_class)}",
+                   "control_scope": row.get("control_scope")}]
+        if attack in ("sqli", "sql-injection") and is_nosql_only:
+            occ_sev = "LOW"
+            occ_ev.append({"layer": "recon", "detail": f"datastore is {', '.join(sorted(_ds)) or 'NoSQL'} — "
+                           "classic SQLi is unlikely here; check for NoSQL injection instead (usually a false positive)"})
+        finding = _f(f"{sink_class} sink", "attack-surface", attack, occ_sev,
                      "MEDIUM" if bound else "LOW",
-                     f"{row.get('file', '?')}:{row.get('line', 0)}",
-                     [{"layer": "recon", "detail": f"{row.get('source', 'untrusted input')} reaches {row.get('sink', sink_class)}",
-                       "control_scope": row.get("control_scope")}])
+                     f"{row.get('file', '?')}:{row.get('line', 0)}", occ_ev)
         finding.update({key: row[key] for key in ("file", "semantic_id", "sink", "symbol", "service_id", "profile_id",
                                                   "request_bound") if key in row})
+        if type(row.get("line")) is int and row["line"] > 0:
+            finding["line"] = row["line"]
         finding["rule_id"] = sink_class
         out.append(finding)
     for cls, info in (facts.get("surface", {}).get("sinks", {}) or {}).items():
@@ -1358,7 +1361,7 @@ def build_ledger(facts: dict, unified: dict | None, dynamic: dict | None = None,
         title = f"{fnd.get('kind')}: {fnd.get('file')}" if fnd.get("file") else \
             f"{fnd.get('kind')}: browser/transport hardening header"
         out.append(_f(title, "transport", fnd.get("attack_class", "missing-csp"),
-                      fnd.get("severity", "LOW"), "LOW", loc,
+                      fnd.get("severity", "LOW"), fnd.get("confidence", "LOW"), loc,
                       [{"layer": "recon", "detail": fnd.get("detail", "")}]))
 
     # ---- 9. Inbound webhooks with no signature verification (forgery / replay) ----

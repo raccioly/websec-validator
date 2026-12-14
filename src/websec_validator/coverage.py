@@ -7,18 +7,12 @@ import os
 from pathlib import Path
 
 
-def detector_revision() -> str:
-    """Hash shipped implementation and rule/template data, including dirty edits."""
-    root = Path(__file__).parent
-    digest = hashlib.sha256()
-    for directory, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d.casefold() != ".local" and d != "__pycache__")
-        for name in sorted(files):
-            path = Path(directory) / name
-            if path.suffix in {".py", ".json", ".yaml", ".yml", ".md", ".sh", ".bash", ".txt"} and not path.is_symlink():
-                digest.update(path.relative_to(root).as_posix().encode() + b"\0")
-                digest.update(path.read_bytes())
-    return "sha256:" + digest.hexdigest()
+from .provenance import detector_revision as _detector_revision
+
+
+def detector_revision(root: Path | None = None) -> str:
+    """Hash shipped implementation and rule/template data relative to this module."""
+    return _detector_revision(Path(__file__).parent if root is None else root)
 
 
 def include_reads(cov: dict, ctx, *, input_prefix: str = "", execution: bool = True) -> None:
@@ -148,11 +142,14 @@ def from_context(ctx, outcomes: dict) -> dict:
         result["files"]["analysis_scope"] = {"requested": len(ctx.scope_requested),
                                              "matched": len(ctx.scope_matched),
                                              "missed": list(ctx.scope_missed)}
-    result["scope_digest"] = _digest({"profile": result["profile"], "excludes": ctx.excludes,
-                                      "read_policy": result["files"]["read_policy"],
-                                      "include_fixtures": ctx.include_fixtures,
-                                      "extractors": sorted(outcomes), "unsupported_types":
-                                      sorted({Path(p).suffix for p in ctx.unsupported_files})})
+    scope_fields = {"profile": result["profile"], "excludes": ctx.excludes,
+                    "read_policy": result["files"]["read_policy"],
+                    "include_fixtures": ctx.include_fixtures,
+                    "extractors": sorted(outcomes),
+                    "unsupported_types": sorted({Path(p).suffix for p in ctx.unsupported_files})}
+    if "analysis_scope" in result["files"]:
+        scope_fields["analysis_scope"] = result["files"]["analysis_scope"]
+    result["scope_digest"] = _digest(scope_fields)
     return result
 
 
@@ -221,7 +218,7 @@ def add_source_flow(facts: dict, ignore_patterns: list | None = None) -> None:
     gap names the files and the reason instead of a bare "surface", so an operator can act on it.
     """
     surface = facts.get("surface") or {}
-    from .findings import _path_match, _pattern_kind
+    from ._ignore_match import _path_match, _pattern_kind
     paths = [pattern for pattern in (ignore_patterns or []) if _pattern_kind(pattern) == "path"]
     rows, hidden = [], {}
     for lane in ("sql_flow", "assigned_flow"):
@@ -360,7 +357,7 @@ def add_scanners(facts: dict, detected: dict, results: list, unified: dict | Non
             # that file, NOT a failed scanner — the run is complete and every other file was
             # analysed. A real scanner failure is still an `error` outcome above.
             limited = rule_details.get("file_limitations") or []
-            if chosen and outcome == "completed" and limited:
+            if chosen and outcome in {"completed", "partial"} and limited:
                 paths = [row.get("path", "?") for row in limited]
                 more = f" (+{len(paths) - 8} more)" if len(paths) > 8 else ""
                 add_gap(facts, "scanner_file_limits",
@@ -410,10 +407,17 @@ def add_scanners(facts: dict, detected: dict, results: list, unified: dict | Non
         if gap.get("kind") == "language_without_analyzer" and ran and "scanners that ran" not in gap["detail"]:
             gap["detail"] += (f". Built-in analysis: none; scanners that ran over the whole tree ({', '.join(ran)}) "
                               "read these files with their own rules")
-    cov["scope_digest"] = _digest({"profile": cov.get("profile"),
-                                   "excludes": cov.get("files", {}).get("excludes", []),
-                                   "include_fixtures": cov.get("files", {}).get("include_fixtures", False),
-                                   "extractors": sorted(cov.get("extractors", {})), "scanners": sorted(selected)})
+    files = cov.get("files") or {}
+    scope_fields = {"profile": cov.get("profile"),
+                    "excludes": files.get("excludes", []),
+                    "read_policy": files.get("read_policy"),
+                    "include_fixtures": files.get("include_fixtures", False),
+                    "extractors": sorted(cov.get("extractors", {})),
+                    "unsupported_types": sorted({Path(p).suffix for p in files.get("unsupported", [])}),
+                    "scanners": sorted(selected)}
+    if "analysis_scope" in files:
+        scope_fields["analysis_scope"] = files["analysis_scope"]
+    cov["scope_digest"] = _digest(scope_fields)
     return cov
 
 
@@ -493,7 +497,7 @@ def render_md(facts: dict) -> str:
         lines.append(f"> Profiles: {len(profiles)} across {len(cov.get('service_inventory', []))} service boundaries; "
                      f"{checked} named checks completed. Profile limits remain explicit in coverage.")
     for gap in cov.get("gaps", []):
-        from .briefing import _data
+        from .fixprompt import _data
         lines.append(f"> - {_data(gap['kind'])}: {_data(gap['detail'])}")
     return "\n".join(lines) + "\n"
 
@@ -506,6 +510,7 @@ def add_dynamic(facts: dict, dynamic: dict) -> None:
         if not isinstance(row, dict):
             continue
         incomplete = bool(row.get("error") or row.get("inconclusive") or row.get("endpoints_over_cap")
+                          or row.get("fail_open_suspected") or row.get("target_unreachable")
                           or row.get("state") in {"not-tested", "inconclusive"})
         outcomes[key] = {"outcome": "inconclusive" if incomplete else "completed"}
         if incomplete:

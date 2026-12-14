@@ -53,10 +53,12 @@ SINKS = {
         r"\s*\(\s*[^)\n;]{0,160}?" + _REQ_SRC)),
     "command-injection": ("ssrf-probes", None, re.compile(
         r"(?:child_process\.exec|\bexecSync|\bexec|\bspawn|os\.system|os\.popen"
-        r"|subprocess\.(?:run|call|check_output|Popen|getoutput|getstatusoutput))\s*\([^)]*"
+        r"|subprocess\.(?:run|call|check_output|Popen|getoutput|getstatusoutput))\s*\([^)]{0,400}"
         + _U + r"|shell\s*=\s*True")),
     "sql-injection": ("bola-write-verbs", "sql", re.compile(
-        r"(?:\.query|\.execute|\.raw|cursor\.execute|sequelize\.query|knex\.raw)\s*\([^)]*(?:\$\{|\+|%\s*[\(%]|\.format\s*\(|f['\"])")),
+        r"(?:\.query|\.execute|\.raw|cursor\.execute|sequelize\.query|knex\.raw)\s*\([^)]{0,400}(?:\$\{|\+|%\s*[\(%]|\.format\s*\(|f['\"])"
+        r"|\.\$(?:query|execute)RawUnsafe\s*\((?!\s*(?:'[^']*'|\"[^\"]*\"|`[^`$]*`)\s*[,)])[^)]{0,400}"
+        r"|\bsql\.raw\s*\((?!\s*(?:'[^']*'|\"[^\"]*\"|`[^`$]*`)\s*\))[^)]{0,400}")),
     "nosql-injection": ("bola-write-verbs", "nosql", re.compile(
         r"\.(?:find|findOne|update|updateOne|deleteOne|aggregate)\s*\(\s*(?:req\.|request\.)|\$where")),
     "path-traversal": ("bola-write-verbs", None, re.compile(
@@ -71,20 +73,21 @@ SINKS = {
         # modal/dialog API (LightningConfirm, MUI/Material dialogs), and no file API takes an options
         # object first.
         r"|(?<![\w$.])open|\b(?:fs(?:\.promises)?|fsPromises|os|io|codecs|gzip|bz2|lzma|tarfile|zipfile|File)\.open"
-        r")\s*\((?!\s*\{)[^,)]*" + _U
-        + r"|(?:os\.path\.join|path\.(?:join|resolve))\s*\([^)]*" + _U)),
+        r")\s*\((?!\s*\{)[^,)]{0,400}" + _U
+        + r"|(?:os\.path\.join|path\.(?:join|resolve))\s*\([^)]{0,400}" + _U)),
     "ssti": ("ssrf-probes", None, re.compile(
-        r"(?:render_template_string|renderString|nunjucks\.renderString|ejs\.render|pug\.compile|Handlebars\.compile|new\s+Template|Template\s*\()\s*\([^)]*"
+        r"(?:render_template_string|renderString|nunjucks\.renderString|ejs\.render|pug\.compile|Handlebars\.compile|new\s+Template|Template)\s*\([^)]{0,400}"
         + _U)),
     "open-redirect": ("bola-write-verbs", None, re.compile(
-        r"(?:res\.redirect|HttpResponseRedirect|RedirectResponse|return\s+redirect|res\.setHeader\s*\(\s*['\"]Location)\s*\([^)]*"
-        + _U)),
+        r"(?:res\.redirect|HttpResponseRedirect|RedirectResponse|return\s+redirect)\s*\([^)]{0,400}"
+        + _U
+        + r"|res\.setHeader\s*\(\s*['\"]Location['\"]\s*,[^)]{0,400}" + _U)),
     "insecure-deserialization": ("bola-write-verbs", None, re.compile(
-        r"pickle\.loads?\s*\(|cPickle\.loads?\s*\(|yaml\.load\s*\((?![^)]*Loader)|node-serialize.*unserialize\s*\(|\bunserialize\s*\(")),
+        r"pickle\.loads?\s*\(|cPickle\.loads?\s*\(|yaml\.load\s*\((?![^)]{0,200}Loader)|yaml\.load\s*\([^)]{0,200}\bLoader\s*=\s*(?:yaml\.)?(?:Unsafe|Full)?Loader\b|node-serialize.*unserialize\s*\(|\bunserialize\s*\(")),
     "xxe": ("ssrf-probes", None, re.compile(
         r"libxmljs\.parseXml\s*\(|lxml\.etree\.(?:parse|fromstring|XML)\s*\(|xml\.etree\.ElementTree\.(?:parse|fromstring)\s*\(|new\s+DOMParser")),
     "prototype-pollution": ("mass-assignment", None, re.compile(
-        r"(?:_\.merge|_\.mergeWith|_\.defaultsDeep|Object\.assign)\s*\([^)]*(?:req\.|request\.)|\.update\s*\([^)]*request\.(?:json|get_json|form)")),
+        r"(?:_\.merge|_\.mergeWith|_\.defaultsDeep|Object\.assign)\s*\([^)]{0,400}(?:req\.|request\.)|\.update\s*\([^)]{0,400}request\.(?:json|get_json|form)")),
     # Mass-assignment via object SPREAD — `{...record, ...req.body}` (client overwrites ANY field) or
     # the shorthand `{...record, tier}` (a PRIVILEGED field pulled from a same-named var — the
     # tier-downgrade / role-escalation class). User-input marker is inline; the privileged-field list
@@ -98,9 +101,9 @@ SINKS = {
         r"|\{\s*\.\.\.[\w.$]+[^{}]{0,80}?,\s*(?:role|roles|tier|plan|isAdmin|is_admin|admin|permissions?"
         r"|balance|credits|isOwner|isSuperuser|superuser)\s*[,}]")),
     "redos": ("ssrf-probes", None, re.compile(
-        r"new\s+RegExp\s*\([^)]*(?:req\.|request\.|\+)|re\.(?:compile|match|search|fullmatch)\s*\([^,)]*(?:request\.|f['\"])")),
+        r"new\s+RegExp\s*\([^)]{0,400}(?:req\.|request\.|\+)|re\.(?:compile|match|search|fullmatch)\s*\([^,)]{0,400}(?:request\.|f['\"])")),
     "eval-injection": ("bola-write-verbs", None, re.compile(
-        r"\beval\s*\([^)]*" + _U + r"|new\s+Function\s*\([^)]*" + _U)),
+        r"\beval\s*\([^)]{0,400}" + _U + r"|new\s+Function\s*\([^)]{0,400}" + _U)),
     # Var-arg SSRF: an http client called with a BARE identifier first-arg (not a string literal) —
     # e.g. `axios.get(mediaUrl, {…})` a file away from `req.query.url` (REF-PENTEST #1, which the
     # same-line `ssrf` class above misses). Emits the `ssrf-outbound-http` key probes.py waits for.
@@ -125,8 +128,8 @@ SINKS = {
     # that occurrence. Other controls remain unverified metadata beside the lead.
     "xss": ("xss-verify", None, re.compile(
         r"\.(?:inner|outer)HTML\s*=\s*[^;=][^;]{0,140}?(?:\$\{|`|\+|req\.|request\.|props\.|params\b|state\.|location\.|searchParams|\.value\b)"
-        r"|\.insertAdjacentHTML\s*\([^)]*(?:\$\{|`|\+|req\.|props\.|params\b|state\.|location\.)"
-        r"|document\.write(?:ln)?\s*\([^)]*(?:\$\{|`|\+|req\.|location\.|params\b|search)"
+        r"|\.insertAdjacentHTML\s*\([^)]{0,400}(?:\$\{|`|\+|req\.|props\.|params\b|state\.|location\.)"
+        r"|document\.write(?:ln)?\s*\([^)]{0,400}(?:\$\{|`|\+|req\.|location\.|params\b|search)"
         # dangerouslySetInnerHTML / v-html require a USER-INFLUENCED __html expr — a static string literal
         # (a service-worker registration snippet, an inline <style>) is not XSS (real-repo FP: a real app).
         r"|dangerouslySetInnerHTML\s*=\s*\{\{\s*__html\s*:\s*(?![^}]*(?:DOMPurify|sanitiz))[^}]*(?:\$\{|`|\+|req\.|props\.|params|state\.|data\.|content|body|markdown|html\b|value)"
@@ -386,6 +389,12 @@ class SurfaceExtractor(Extractor):
                                    "total_nodes": sql_flow.MAX_TOTAL_NODES, "total_steps": sql_flow.MAX_TOTAL_STEPS,
                                    "total_source_bytes": sql_flow.MAX_TOTAL_SOURCE_BYTES}}
         ssrf_redirect, proxy_escape, host_redirect, follows_redirect = [], [], [], []
+        _inv = stack.get("service_inventory", [])
+        services_with_routes = (
+            {service_for(_inv, r.get("code_path", "")).get("id")
+             for r in (facts.get("routes") or {}).get("endpoints", [])}
+            if _inv else set()
+        )
         for _p, rel, raw in ctx.iter_code():
             if is_test_file(rel):
                 continue
@@ -403,8 +412,7 @@ class SurfaceExtractor(Extractor):
                     and not _PY_WEB_FW.search(text)):
                 nonserver = True
             if service:
-                local_routes = any(service_for(stack["service_inventory"], r.get("code_path", "")).get("id") == service["id"]
-                                   for r in (facts.get("routes") or {}).get("endpoints", []))
+                local_routes = service["id"] in services_with_routes
                 local_no_web = bool(service.get("languages")) and not local_routes and not service.get("frameworks")
             else:
                 local_no_web = no_web_surface

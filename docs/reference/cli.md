@@ -12,7 +12,7 @@ and write local artifacts only.
 - [Global options](#global-options)
 - [Exit codes](#exit-codes)
 - [Environment variables](#environment-variables)
-- Review: [`run`](#websec-run) · [`init`](#websec-init) · [`doctor`](#websec-doctor) ·
+- Review: [`run`](#websec-run) · [`init`](#websec-init) · [`baseline`](#websec-baseline) · [`doctor`](#websec-doctor) ·
   [`update-check`](#websec-update-check) · [`demo`](#websec-demo) · [`explain`](#websec-explain) ·
   [`capabilities`](#websec-capabilities)
 - Agent integration: [`gate`](#websec-gate) · [`hooks`](#websec-hooks) ·
@@ -149,7 +149,7 @@ The full pipeline: recon, optional scanners, findings ledger, staged probes and 
 websec run <target> [--scan] [--scanners A,B] [--sarif REPORT ...] [--out DIR]
                     [--exclude PATH ...] [--include-fixtures] [--only PATH ...]
                     [--format {briefing,sarif,json}] [--fail-on {critical,high,medium,low}]
-                    [--require-complete] [--require-analyzed] [--diff REF] [--baseline LEDGER.json]
+                    [--require-complete] [--require-analyzed] [--diff REF] [--baseline PATH]
                     [--graph GRAPH.json] [--sbom [FMT]] [--verify-secrets]
                     [--network | --network-dry-run] [--fail-on-network]
                     [--actor WHO] [--application-id ID] [--build-id ID]
@@ -171,7 +171,7 @@ websec run <target> [--scan] [--scanners A,B] [--sarif REPORT ...] [--out DIR]
 | `--include-fixtures` | off | Treat test, example and fixture code as product code: fixture routes count as attack surface and fixture secrets keep full severity. By default they are split out and demoted to LOW. |
 | `--only PATH` | whole tree | Narrow **analysis** to these repo-relative files or directories (repeatable). A directory selects every analysable file below it, on whole path components: `--only src` selects `src/a.py`, never `src2/a.py`. A directory entry only selects files the walker already kept, so it never reaches into a skipped or excluded tree. The tree is still walked, so stack detection, ignore policy and fixture classification are unchanged. A requested path that selects nothing is listed as missed in `FACTS.json` → `analysis_scope.missed` and as a `scope_missed` coverage gap, not reported clean; when no entry selects anything, the report banner reads **REQUESTED SCOPE NOT ANALYZED**. Directory entries are accepted since 0.22.0. |
 | `--graph GRAPH.json` | `<target>/graphify-out/graph.json` if present | A graphify graph for blast-radius enrichment. See [configuration.md](configuration.md#graphify-graph-input) for failure behaviour. |
-| `--baseline LEDGER.json` | none | A prior `findings-ledger.json`. Findings are classified new, unchanged, changed, reopened or no-longer-observed; only new, changed and reopened findings count toward `--fail-on`. A malformed, missing or oversized (over 16 MiB) baseline makes the run incomplete. |
+| `--baseline PATH` | none | A prior `findings-ledger.json` or compact `websec.baseline.json`. Findings are classified new, unchanged, changed, reopened or no-longer-observed; only new, changed and reopened findings count toward `--fail-on`. When written under a different ruleset version or digest, `run` reports the mismatch and lists new findings from added rules/classes. A malformed, missing or oversized (over 16 MiB) baseline makes the run incomplete. |
 | `--diff REF` | none | Scope to what changed versus `REF` (three-dot `REF...HEAD`, committed work only). Tags findings `in-changed-file`, writes hunk ranges to `diff-scope.json`, and narrows `--fail-on` to changed files. Works with a subdirectory target: changed paths are made relative to the target, changes outside it are ignored, and `diff-scope.json` records the target's position in the repository as `repo_prefix`. If the ref cannot be resolved the run continues **unscoped** and is marked incomplete. |
 
 **Output and gating**
@@ -269,6 +269,32 @@ websec init --dry-run
 websec init ./my-app
 websec init --dry-run --ledger websec-out/runs/<run-id>/findings-ledger.json
 websec init --claimspec -
+```
+
+## `websec baseline`
+
+Create a small, deterministic, committable baseline file from an existing `findings-ledger.json`.
+
+```text
+websec baseline write --from LEDGER.json [--out FILE]
+```
+
+### `websec baseline write`
+
+Project a completed `findings-ledger.json` into sorted semantic fingerprints (without evidence
+prose, citations or remediation text), stamped with the current tool version, ruleset digest and
+known rules/classes. Either form (`findings-ledger.json` or `websec.baseline.json`) works with
+`websec run --baseline`.
+
+| Option | Default | Description |
+|---|---|---|
+| `--from LEDGER.json` | required | Source `findings-ledger.json` to project into compact fingerprints. |
+| `--out FILE` | `websec.baseline.json` | Output file path. Refuses symlinks and writes atomically. |
+
+**Exit codes:** `0` written; `2` when the input is missing, malformed, oversized (> 16 MiB), or `--out` is a symlink or unwritable.
+
+```bash
+websec baseline write --from websec-out/latest/findings-ledger.json --out websec.baseline.json
 ```
 
 ## `websec doctor`

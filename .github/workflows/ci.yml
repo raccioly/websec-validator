@@ -7,6 +7,10 @@ on:
   workflow_dispatch:        # lets the release workflow dispatch CI against a bot-opened branch,
                             # which GITHUB_TOKEN-created PRs never trigger on their own.
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -14,10 +18,11 @@ jobs:
   test:
     name: tests (py${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
@@ -46,6 +51,7 @@ jobs:
     # agent sandboxes and Husky users hit it constantly. This leg manufactures that environment.
     name: hermeticity (hostile git config)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
@@ -115,6 +121,7 @@ jobs:
     # `Test-Removal: <reason>` commit trailer that leaves the reason in the history.
     name: suite-integrity
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: read      # reads this run's own job names to validate required-checks.json

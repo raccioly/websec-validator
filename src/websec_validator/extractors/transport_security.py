@@ -81,6 +81,32 @@ CSRF_LIB = re.compile(
     r"\bcsurf\b|csrf-csrf|@fastify/csrf|\blusca\b|edge-csrf|next-csrf|\bcsrf_?token\b|csrfToken|xsrf|"
     r"CsrfViewMiddleware|csrf_protect|protect_from_forgery|X-CSRF-Token|X-XSRF-TOKEN|SameSite\s*=\s*Strict", re.I)
 
+_TLS_DISABLE_ALWAYS = re.compile(
+    r"\bNODE_TLS_REJECT_UNAUTHORIZED\s*[:=]\s*['\"]?0['\"]?"
+    r"|\brejectUnauthorized\s*:\s*false\b"
+    r"|\bInsecureSkipVerify\s*:\s*true\b"
+    r"|ssl\._create_unverified_context\b"
+    r"|\bverify_ssl\s*=\s*False\b")
+_TLS_PY_VERIFY_FALSE = re.compile(r"\bverify\s*=\s*False\b")
+_PY_HTTP_TLS_CTX = re.compile(r"\b(?:requests|httpx|session|urllib|aiohttp)\b", re.I)
+_PY_JWT_DECODE = re.compile(r"\bjwt\.decode\b")
+
+
+def _has_python_http_verify_false(code: str) -> bool:
+    """Detect Python HTTP client `verify=False` without misclassifying `jwt.decode(..., verify=False)`."""
+    for m in _TLS_PY_VERIFY_FALSE.finditer(code):
+        if in_literal(code, m.start()):
+            continue
+        window = code[max(0, m.start() - 300):m.start()]
+        if _PY_JWT_DECODE.search(window):
+            last_jwt = window.rfind("jwt.decode")
+            last_http = max((window.lower().rfind(tok) for tok in ("requests", "httpx", "session", "urllib", "aiohttp")), default=-1)
+            if last_jwt > last_http:
+                continue
+        if _PY_HTTP_TLS_CTX.search(window):
+            return True
+    return False
+
 
 def _literal(value: str) -> str | None:
     value = value.strip()
@@ -245,7 +271,7 @@ class TransportSecurityExtractor(Extractor):
                 for match in SERVE_VERB.finditer(code))
             if HTML_SURFACE.search(rel) or response_html:
                 html_surface = serves_html = True
-            blob = text
+            blob = code
             cookie_sites.extend(_cookie_sites(code, rel, inventory))
             # Auth.js/NextAuth's own default cookie policy is relevant only where
             # initialized, and never establishes flags for manually created cookies.
@@ -294,6 +320,16 @@ class TransportSecurityExtractor(Extractor):
                                        "detail": "CORS appears to reflect the request Origin (echo-back / `origin:true`) "
                                        "rather than allow-listing exact origins. Safe only without credentials and with a "
                                        "strict allow-list — verify it can't be turned into a credentialed cross-origin read."})
+            if (any(not in_literal(blob, m.start()) for m in _TLS_DISABLE_ALWAYS.finditer(blob))
+                    or (_p.suffix.lower() == ".py" and _has_python_http_verify_false(blob))):
+                extra_findings.append({
+                    "severity": "HIGH",
+                    "confidence": "HIGH",
+                    "kind": "disabled-tls-verification",
+                    "attack_class": "tls-verification",
+                    "file": rel,
+                    "detail": "TLS certificate verification is explicitly disabled (CWE-295), allowing active "
+                              "man-in-the-middle interception of outbound connections and credentials."})
             # external script with no SRI, in code that emits HTML
             if (HTML_CONTENT.search(blob) or HTML_SURFACE.search(rel)):
                 for m in EXT_SCRIPT.finditer(blob):

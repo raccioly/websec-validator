@@ -44,10 +44,11 @@ def _rows(value):
 
 def _context(parent: dict, row: dict) -> dict:
     context = dict(parent)
-    envelope = row.get("dast_context")
     allowed = ("application_id", "build_id", "identity", "endpoint", "method", "parameter", "origin", "auth_verified")
-    if isinstance(envelope, dict):
-        context.update({key: envelope[key] for key in allowed if key in envelope})
+    for envelope_key in ("verification_context", "dast_context"):
+        envelope = row.get(envelope_key)
+        if isinstance(envelope, dict):
+            context.update({key: envelope[key] for key in allowed if key in envelope})
     for key in ("application_id", "build_id", "identity", "endpoint", "method", "parameter", "auth_verified"):
         if key in row:
             context[key] = row[key]
@@ -83,7 +84,7 @@ def parse_report(data) -> dict:
     plugin_ids, names, occurrences = set(), set(), []
 
     def add(alert, parent):
-        pid = alert.get("pluginid", alert.get("id"))
+        pid = alert.get("pluginid", alert.get("pluginId", alert.get("id")))
         pid = str(pid).strip() if pid is not None else ""
         name = alert.get("alert") or alert.get("name")
         if pid:

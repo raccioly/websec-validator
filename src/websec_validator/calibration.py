@@ -64,6 +64,7 @@ def wilson(k: int, n: int, z: float = Z95) -> tuple:
     """
     if n <= 0:
         return (0.0, 1.0)
+    k = max(0, min(k, n))
     phat = k / n
     denom = 1 + z * z / n
     center = (phat + z * z / (2 * n)) / denom
@@ -72,6 +73,8 @@ def wilson(k: int, n: int, z: float = Z95) -> tuple:
 
 
 def _cell(k: int, n: int) -> dict:
+    n = max(0, int(n))
+    k = max(0, min(int(k), n)) if n else 0
     lo, hi = wilson(k, n)
     return {"n": n, "k": k, "p": round(k / n, 3) if n else None,
             "ci": [round(lo, 3), round(hi, 3)]}
@@ -113,6 +116,9 @@ def is_real(attack_class: str, location: str, truth: list) -> bool | None:
     loc = (location or "").lower()
     for entry in truth or []:
         if entry.get("class") != attack_class:
+            continue
+        status = entry.get("review_status")
+        if status is not None and status != REVIEWED_STATUS:
             continue
         sub = (entry.get("location_contains") or "").lower()
         if not sub or sub == "*" or sub in loc:
@@ -235,6 +241,10 @@ def _merge(shipped: dict | None, local: dict | None) -> dict | None:
         ls = (local.get("meta", {}) or {}).get("samples", 0)
         base["meta"]["personalized"] = bool(ls)
         base["meta"]["local_samples"] = ls
+        if isinstance(ls, int) and ls > 0:
+            base["meta"]["n_total"] = int(base["meta"].get("n_total") or 0) + ls
+            if base["meta"].get("evidence_status") == "historical-quarantined":
+                base["meta"]["evidence_status"] = "historical-quarantined+local"
         legacy = local.get("legacy_uncertain", {}).get("meta", {}).get("samples", 0)
         base["meta"]["legacy_uncertain_samples"] = legacy
         # Only CLAIM personalization when something was actually folded in. Merely having a local
@@ -411,8 +421,9 @@ def review_candidate(candidate_id: str, *, accept: bool, reason: str = "",
                                       f"{current_revision[:19]}…. The rule that produced it may no "
                                       "longer exist; re-run the scan and re-report.",
                 "candidate": row}
-    del pending[candidate_id]
-    _write_local(local)
+    remaining_pending = dict(pending)
+    del remaining_pending[candidate_id]
+    local[CANDIDATE_KEY] = remaining_pending
     sample = {"attack_class": row["attack_class"], "confidence": row["confidence"],
               "is_real": False, "sample_id": f"feedback:{candidate_id}",
               "evidence_verified": True,
@@ -421,13 +432,23 @@ def review_candidate(candidate_id: str, *, accept: bool, reason: str = "",
                              "detector_revision": row.get("detector_revision", ""),
                              "analyzed_input_digest": row.get("analyzed_input_digest", ""),
                              "fingerprint": row.get("fingerprint", "")}}
-    stored = record_samples([sample])
-    if stored is None:
-        pending[candidate_id] = row
+    local.setdefault("observations", {})
+    if sample["sample_id"] not in local["observations"]:
+        local["observations"][sample["sample_id"]] = sample
+        for grp, key in (("by_class_label", f"{sample['attack_class']}|{sample['confidence']}"),
+                         ("by_label", sample["confidence"])):
+            cell = local.setdefault(grp, {}).setdefault(key, {"n": 0, "k": 0})
+            cell["n"] += 1
+            cell["k"] += int(sample["is_real"])
+        local["meta"]["samples"] = local["meta"].get("samples", 0) + 1
+        local["meta"]["runs"] = local["meta"].get("runs", 0) + 1
+        local["meta"]["score"] = brier(list(local["observations"].values()), _merge(None, local))
+    try:
         _write_local(local)
+    except Exception:
         return {'ok': False, 'error': 'reviewed sample could not be persisted; candidate remains pending', 'candidate': row}
     return {"ok": True, "error": "", "candidate": dict(row, state="accepted"),
-            'score': stored.get('meta', {}).get('score')}
+            'score': local.get('meta', {}).get('score')}
 
 
 def _write_local(local: dict) -> None:
@@ -487,8 +508,16 @@ def fit_synthetic(pairs: list) -> dict:
 
 
 def write_synthetic(table: dict) -> Path:
+    import tempfile
     SYNTHETIC_PATH.parent.mkdir(parents=True, exist_ok=True)
-    SYNTHETIC_PATH.write_text(json.dumps(table, indent=2) + "\n")
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=SYNTHETIC_PATH.parent, delete=False) as handle:
+        temp = Path(handle.name)
+        json.dump(table, handle, indent=2)
+        handle.write("\n")
+    try:
+        temp.replace(SYNTHETIC_PATH)
+    finally:
+        temp.unlink(missing_ok=True)
     return SYNTHETIC_PATH
 
 

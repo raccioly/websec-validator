@@ -251,8 +251,15 @@ def _jvm_package_collisions(target: Path) -> set:
     return found
 
 
+def _scanner_binary(scanner: Scanner) -> str:
+    if scanner.key == "semgrep" and not shutil.which(scanner.binary) and shutil.which("opengrep"):
+        return "opengrep"
+    return scanner.binary
+
+
 def _semgrep(target: Path, out: Path, excludes=()) -> list:
-    cmd = ["semgrep", "scan", "--config", "auto", "--json", "--output", str(out)]
+    binary = "opengrep" if (not shutil.which("semgrep") and shutil.which("opengrep")) else "semgrep"
+    cmd = [binary, "scan", "--config", "auto", "--metrics=off", "--json", "--output", str(out)]
     rules = _bundled_rules_dir()
     if rules:
         cmd += ["--config", rules]      # bundled rules run ALONGSIDE auto — the repo-wide multiplier
@@ -275,10 +282,11 @@ def _checkov_skip_paths(target: Path, excludes=()) -> list:
     `fnmatch.translate` rather than a hand-rolled glob converter. A pattern Checkov's Python cannot
     compile is dropped by Checkov itself, which degrades to "not skipped" — never to over-skipping.
     The leading `^` also keeps Checkov from re.escape()-ing patterns that start with a dot."""
-    anchors = sorted({str(p).rstrip("/") for p in (target, os.path.abspath(target), os.path.realpath(target))})
-    root = "^(?:" + "|".join(re.escape(a) for a in anchors) + ")/"
+    anchors = sorted({str(p).rstrip("/\\") for p in (target, os.path.abspath(target), os.path.realpath(target))})
+    sep = "/" if os.name != "nt" else r"[/\\]"
+    root = "^(?:" + "|".join(re.escape(a) for a in anchors) + ")" + sep
     names = "|".join(re.escape(d) for d in EXCLUDE_DIRS)
-    patterns = [f"{root}(?:.*/)?(?:{names})(?:/|$)"]
+    patterns = [f"{root}(?:.*{sep})?(?:{names})(?:{sep}|$)"]
     for ex in excludes or ():
         if ex:
             # `ex in rel` OR `fnmatch(rel, ex)` — the same predicate recon and the finding filter use.
@@ -614,9 +622,10 @@ def probe_version(binary: str, timeout: int = 15) -> str | None:
     version = None
     try:
         proc = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
-        m = _VERSION_RE.search((proc.stdout or "") + "\n" + (proc.stderr or ""))
-        if m:
-            version = ".".join(part for part in m.groups() if part is not None)
+        if proc.returncode == 0:
+            m = _VERSION_RE.search((proc.stdout or "") + "\n" + (proc.stderr or ""))
+            if m:
+                version = ".".join(part for part in m.groups() if part is not None)
     except Exception:
         version = None
     _VERSION_CACHE[binary] = version
@@ -635,9 +644,10 @@ def check_version(scanner: Scanner) -> dict:
     question. An incompatible-but-present scanner is the worst state to be in: it is selected, it
     runs, it fails in its own idiom, and its silence is indistinguishable from a clean result.
     Returns {version, ok, status, note}; status is one of ok | too_old | unknown | not_installed."""
-    if not shutil.which(scanner.binary):
+    binary = _scanner_binary(scanner)
+    if not shutil.which(binary):
         return {"version": None, "ok": False, "status": "not_installed", "note": ""}
-    version = probe_version(scanner.binary)
+    version = probe_version(binary)
     if not scanner.min_version:
         return {"version": version, "ok": True,
                 "status": "ok" if version else "unknown", "note": ""}
@@ -712,7 +722,7 @@ def detect(stack_languages: list | None = None, check_versions: bool = True, tar
             continue  # not relevant to this repo's stack
         if not applicable(s, target):
             not_applicable.append({"key": s.key, "name": s.name, "category": s.category,
-                                   "installed": bool(shutil.which(s.binary)),
+                                   "installed": bool(shutil.which(_scanner_binary(s))),
                                    "reason": s.not_applicable_reason})
             continue
         # Same binary as `gitleaks`, run as a second pass. Listing it again would imply a separate
@@ -721,7 +731,7 @@ def detect(stack_languages: list | None = None, check_versions: bool = True, tar
             continue
         entry = {"key": s.key, "name": s.name, "category": s.category,
                  "runnable": s.argv is not None}
-        if shutil.which(s.binary):
+        if shutil.which(_scanner_binary(s)):
             if check_versions:
                 entry.update(check_version(s))
             available.append(entry)
@@ -766,10 +776,13 @@ def run_available(target: Path, outdir: Path, stack_languages: list | None = Non
         # discovered credential to a third party, which must never happen implicitly.
         if s.key in _OPT_IN_SCANNERS and not (verify_secrets and s.key == "trufflehog"):
             continue
-        if not shutil.which(s.binary):
+        if not shutil.which(_scanner_binary(s)):
             continue
         out_file = scan_dir / f"{s.key}.json"
         try:
+            out_file.unlink(missing_ok=True)
+            if s.key == "checkov":
+                (scan_dir / "results_json.json").unlink(missing_ok=True)
             argv = s.argv(target, out_file, excludes)
             proc = subprocess.run(argv, capture_output=True,
                                   text=True, timeout=timeout, stdin=subprocess.DEVNULL)
@@ -860,7 +873,7 @@ def _count_findings(key: str, out_file: Path) -> int:
                    len(r.get("Secrets", []) or []) +
                    len(r.get("Misconfigurations", []) or [])
                    for r in (data.get("Results") or []))
-    if key == "gitleaks":
+    if key in {"gitleaks", "gitleaks-dir"}:
         return len(data) if isinstance(data, list) else 0
     if key in {"semgrep", "bandit"}:
         return len(data.get("results", []) or [])
@@ -1024,10 +1037,11 @@ def _norm_trivy(data: dict) -> list:
             sev, note = _aws_secret_tier(s.get("Match", ""), s.get("Code", "") or "")
             if not sev:
                 sev, note = _provider_secret_tier(f"{s.get('Match','')} {s.get('Code','') or ''}")
+            provider_identified = bool(sev)
             if not sev and _generic_secret(rid):
                 sev, note = "MEDIUM", _GENERIC_NOTE
             ph_sev, ph_note = _placeholder_tier(tgt, s.get("Match", "") or s.get("Secret", ""),
-                                                provider_identified=bool(sev))
+                                                provider_identified=provider_identified)
             if ph_sev and not (sev and ph_sev == "INFO"):
                 sev, note = ph_sev, (note + "; " if note else "") + ph_note
             title = f"secret: {s.get('Title') or rid}" + (f" — {note}" if note else "")
@@ -1038,9 +1052,15 @@ def _norm_trivy(data: dict) -> list:
                         # scanner). Safe direction — at worst a rare cross-tool duplicate, never a hidden secret.
                         "title": title, "fingerprint": f"secret|{tgt}|{rid}|{s.get('StartLine', 0)}"})
         for m in (res.get("Misconfigurations") or []):
+            cm = m.get("CauseMetadata") or {}
+            line = cm.get("StartLine") or 0
+            resource = cm.get("Resource") or ""
+            suffix = f"|{resource or line}" if (resource or line) else ""
             out.append({"tool": "trivy", "category": "iac", "severity": _sev(m.get("Severity")),
-                        "key": m.get("ID", ""), "file": tgt, "line": 0, "title": (m.get("Title") or "")[:90],
-                        "fingerprint": f"iac|{tgt}|{m.get('ID')}"})
+                        "key": m.get("ID", ""), "file": tgt, "line": line,
+                        **({"resource": resource} if resource else {}),
+                        "title": (m.get("Title") or "")[:90],
+                        "fingerprint": f"iac|{tgt}|{m.get('ID')}{suffix}"})
     return out
 
 
@@ -1179,9 +1199,9 @@ def _redact_report(path: Path, doc) -> None:
     try:
         if isinstance(doc, list) and path.read_text(encoding="utf-8", errors="ignore").lstrip().startswith("{") \
                 and "\n{" in path.read_text(encoding="utf-8", errors="ignore"):
-            path.write_text("\n".join(json.dumps(_redact(row)) for row in doc) + "\n")   # JSON lines
+            path.write_text("\n".join(json.dumps(_redact(row)) for row in doc) + "\n", encoding="utf-8")   # JSON lines
         else:
-            path.write_text(json.dumps(_redact(doc), indent=2))
+            path.write_text(json.dumps(_redact(doc), indent=2), encoding="utf-8")
     except OSError:
         pass
 
@@ -1193,7 +1213,7 @@ def _scrub_report_paths(path: Path, target, outdir) -> None:
         text = path.read_text(encoding="utf-8", errors="ignore")
         scrubbed = Scrubber(target, Path(outdir).parent if outdir else None).text(text)
         if scrubbed != text:
-            path.write_text(scrubbed)
+            path.write_text(scrubbed, encoding="utf-8")
     except OSError:
         pass
 
@@ -1206,11 +1226,10 @@ def _norm_gitleaks(data) -> list:
         sev, note = _aws_secret_tier(x.get("Secret", ""), x.get("Match", ""))
         if not sev:
             sev, note = _provider_secret_tier(f"{x.get('Secret','')} {x.get('Match','')}")
+        provider_identified = bool(sev)
         if not sev and _generic_secret(rule):
             sev, note = "MEDIUM", _GENERIC_NOTE
-        # `sev` is set above ONLY by _aws_secret_tier / _provider_secret_tier — i.e. a rule that
-        # identified a specific provider. Generic/entropy matches leave it None.
-        ph_sev, ph_note = _placeholder_tier(f, x.get("Secret", ""), provider_identified=bool(sev))
+        ph_sev, ph_note = _placeholder_tier(f, x.get("Secret", ""), provider_identified=provider_identified)
         if ph_sev and not (sev and ph_sev == "INFO"):
             sev, note = ph_sev, (note + "; " if note else "") + ph_note
         title = f"secret: {(x.get('Description') or rule)[:80]}" + (f" — {note}" if note else "")
@@ -1608,18 +1627,23 @@ def _gitignored(target: Path | None, paths) -> set:
     # typically emits absolute / root-prefixed paths, so a raw query matched nothing and the downgrade
     # was a silent no-op. Normalize to repo-relative for the query, then map the ignored results back
     # to the ORIGINAL strings the caller still holds (so its `file in ignored` test works).
-    rel_to_orig: dict = {}
+    rel_to_orig: dict[str, list[str]] = {}
     for p in paths:
         try:
             rel = os.path.relpath(p, str(target)) if os.path.isabs(p) else p
         except Exception:
             rel = p
-        rel_to_orig.setdefault(rel, p)
+        rel = rel.replace("\\", "/")
+        rel_to_orig.setdefault(rel, []).append(p)
     try:
-        proc = subprocess.run(["git", "-C", str(target), "check-ignore", "--stdin"],
-                              input="\n".join(rel_to_orig), capture_output=True, text=True, timeout=30)
-        ignored_rel = {ln.strip() for ln in proc.stdout.splitlines() if ln.strip()}
-        return {rel_to_orig[r] for r in ignored_rel if r in rel_to_orig}
+        from . import git_read
+        proc = git_read.run(target, "-c", "core.quotePath=false", "check-ignore", "--stdin", "-z",
+                            input="\0".join(rel_to_orig) + "\0", timeout=30)
+        ignored_rel = {ln for ln in proc.stdout.split("\0") if ln}
+        out = set()
+        for r in ignored_rel:
+            out.update(rel_to_orig.get(r, ()))
+        return out
     except Exception:
         return set()
 
@@ -1670,7 +1694,7 @@ def _derive_confidence(f: dict, target=None) -> tuple:
         # A lockfile pins an exact version, so the advisory match itself is not in doubt; what is
         # uncertain is whether the vulnerable code is REACHED — which is severity/triage, not
         # identity. Only an unpinned/unresolved occurrence lowers identity confidence.
-        if f.get("reachability") == "not-imported":
+        if f.get("reachability") == "no-import-found":
             return "MEDIUM", "advisory matches the pinned version, but the package is never imported"
         if f.get("deprecated"):
             return "HIGH", "the package registry marks this exact version deprecated"
@@ -1722,7 +1746,7 @@ _ENV_ASSERT_TEMPLATES = (
     # invariant/assert/ok(process.env.X, …)
     r"(?:invariant|assert|ok|required|requireEnv|assertEnv|mustGetEnv|getRequiredEnv)\s*\([^)]{{0,120}}{v}",
     # zod / joi / envalid / t3-env schema entries: X: z.string().min(1) — a parse failure is a throw
-    r"['\"]?{v}['\"]?\s*:\s*(?:z|Joi|joi|yup|v|type|envalid|str|num)\b[^,\n]{{0,160}}",
+    r"['\"]?{v}['\"]?\s*:\s*(?:z|Joi|joi|yup|v|type|envalid|str|num)\b(?![^,\n;}}]*\.(?:optional|default|nullish)\s*\()[^,\n]{{0,160}}",
     # explicit throw naming the variable
     r"throw\s+new\s+\w*Error\s*\([^)]{{0,200}}{v}",
 )
@@ -1753,7 +1777,7 @@ def _env_var_of(f: dict, target) -> str:
     return (m.group(1) or m.group(2)) if m else ""
 
 
-def _demote_guarded_env_fallbacks(raw: list, target) -> int:
+def _demote_guarded_env_fallbacks(raw: list, target, excludes=()) -> int:
     """Demote `insecure-default-signing-secret` hits whose env var is asserted at startup."""
     if not target:
         return 0
@@ -1775,22 +1799,28 @@ def _demote_guarded_env_fallbacks(raw: list, target) -> int:
                 for var in wanted}
     try:
         root = Path(target)
-        for path in root.rglob("*"):
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
             if len(asserted) == len(wanted):
                 break
-            if not path.is_file() or path.suffix.lower() not in {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}:
-                continue
-            if path_in_skip_dir(str(path), target):
-                continue
-            try:
-                text = read_artifact(path, max_bytes=1024 * 1024)
-            except Exception:
-                continue
-            for var, rxs in patterns.items():
-                if var in asserted or var not in text:
+            dirnames[:] = [d for d in dirnames if d not in EXCLUDE_DIRS]
+            for name in filenames:
+                if len(asserted) == len(wanted):
+                    break
+                path = Path(dirpath) / name
+                if path.is_symlink() or path.suffix.lower() not in {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}:
                     continue
-                if any(rx.search(text) for rx in rxs):
-                    asserted.add(var)
+                rel = path.relative_to(root).as_posix()
+                if excludes and _matches_excludes(rel, excludes, root):
+                    continue
+                try:
+                    text = read_artifact(path, max_bytes=1024 * 1024)
+                except Exception:
+                    continue
+                for var, rxs in patterns.items():
+                    if var in asserted or var not in text:
+                        continue
+                    if any(rx.search(text) for rx in rxs):
+                        asserted.add(var)
     except Exception:
         return 0
     n = 0
@@ -1974,10 +2004,12 @@ def normalize_findings(scan_results: list, outdir: Path, target: Path | None = N
     # committed — not a repo leak. Downgrade + annotate rather than report CRITICAL. Gitleaks
     # findings come from git HISTORY (already committed) and are deliberately left alone.
     ignored = _gitignored(target, (f.get("file", "") for f in raw
-                                   if f.get("tool") == "trivy" and f.get("category") == "secret"))
+                                   if f.get("category") == "secret"
+                                   and (f.get("tool") == "trivy" or f.get("scan_mode") == "dir")))
     local_only_downgraded = 0
     for f in raw:
-        if (f.get("tool") == "trivy" and f.get("category") == "secret"
+        if (f.get("category") == "secret"
+                and (f.get("tool") == "trivy" or f.get("scan_mode") == "dir")
                 and f.get("file", "") in ignored
                 and SEV_ORDER.get(f.get("severity"), 0) >= SEV_ORDER["MEDIUM"]):
             f["severity"] = "LOW"
@@ -1991,7 +2023,7 @@ def normalize_findings(scan_results: list, outdir: Path, target: Path | None = N
     placeholder_tiered = _tier_placeholder_matches(raw, target)
 
     # field report #9: a hard-coded fallback whose env var is asserted at startup is unreachable.
-    guarded_env_fallbacks = _demote_guarded_env_fallbacks(raw, target)
+    guarded_env_fallbacks = _demote_guarded_env_fallbacks(raw, target, excludes=excludes or ())
 
     # A gitleaks hit whose file is gone from the tree is a HISTORY-only leak — deleting the file did
     # not un-leak it. Annotate so the remediation is ROTATE, not "already removed".
@@ -2030,6 +2062,9 @@ def normalize_findings(scan_results: list, outdir: Path, target: Path | None = N
                 by_fp[fp]["fixed"] = ", ".join(sorted(fixes, key=lambda v: (dependency_fix.version_key(v), v)))
             if f.get("artifact") and not by_fp[fp].get("artifact"):
                 by_fp[fp]["artifact"] = f["artifact"]
+            for meta_key in ("commit_author", "commit", "commit_short", "commit_date", "guarded_env_fallback"):
+                if f.get(meta_key) and not by_fp[fp].get(meta_key):
+                    by_fp[fp][meta_key] = f[meta_key]
             aliases = set(by_fp[fp].get("advisory_aliases", [])) | set(f.get("advisory_aliases", []))
             if aliases:
                 by_fp[fp]["advisory_aliases"] = sorted(aliases)
@@ -2046,7 +2081,7 @@ def normalize_findings(scan_results: list, outdir: Path, target: Path | None = N
     # ADDITIVE enrichment (never changes severity / count): is the vulnerable dependency actually
     # imported (reachability), and is the CVE known-exploited / high-EPSS (exploitability)? Both
     # sharpen triage in the briefing; neither can reintroduce a false positive.
-    reachability = enrichment.enrich_reachability(deduped, target)
+    reachability = enrichment.enrich_reachability(deduped, target, excludes=excludes or ())
     exploitability = enrichment.enrich_exploitability(deduped)
 
     # Every finding gets a confidence + a stable per-instance id. Runs AFTER enrichment so the

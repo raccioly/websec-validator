@@ -67,35 +67,37 @@ def _npm_unpinned(spec: str) -> bool:
     return True                              # github user/repo shorthand, url, etc. → unpinned
 
 
-def _npm_resolved_publicly(lock_texts: list) -> set:
-    """Names a committed lockfile proves ONCE resolved from a public registry.
-
-    A 404 today cannot say why. `event-stream`-style removal, a yanked release and a name that
-    never existed all answer 404. A lockfile entry carrying a `resolved` tarball URL plus an
-    `integrity` hash is offline proof the name WAS published — which makes it
-    `dependency-unpublished-or-removed` (possibly pulled for malware) rather than an AI
-    hallucination. Different cause, different remediation, so they must not share a finding class.
-    """
-    out: set = set()
+def _parse_npm_json_locks(lock_texts: list) -> tuple[set, set]:
+    """Parse package-lock.json/npm-shrinkwrap.json ONCE -> (installed_names, publicly_resolved_names)."""
+    installed: set = set()
+    resolved_once: set = set()
     for text in lock_texts:
         try:
             data = json.loads(text)
         except Exception:
             continue
-        packages = data.get("packages")
-        if isinstance(packages, dict):
-            for path, meta in packages.items():
-                if not isinstance(meta, dict) or not meta.get("resolved") or not meta.get("integrity"):
-                    continue
-                name = meta.get("name") or (path.split("node_modules/")[-1] if "node_modules/" in path else "")
-                if name:
-                    out.add(name)
+        if not isinstance(data, dict):
+            continue
+        pkgs = data.get("packages")
+        if isinstance(pkgs, dict):
+            for path, meta in pkgs.items():
+                if path.startswith("node_modules/"):
+                    installed.add(path.rsplit("node_modules/", 1)[-1])
+                if isinstance(meta, dict) and meta.get("resolved") and meta.get("integrity"):
+                    name = meta.get("name") or (path.split("node_modules/")[-1] if "node_modules/" in path else "")
+                    if name:
+                        resolved_once.add(name)
         deps = data.get("dependencies")
         if isinstance(deps, dict):
+            installed.update(deps.keys())
             for name, meta in deps.items():
                 if isinstance(meta, dict) and meta.get("resolved") and meta.get("integrity"):
-                    out.add(name)
-    return out
+                    resolved_once.add(name)
+    return installed, resolved_once
+
+
+def _npm_resolved_publicly(lock_texts: list) -> set:
+    return _parse_npm_json_locks(lock_texts)[1]
 
 
 def _npmrc_private_scopes(ctx: RepoContext) -> set:
@@ -110,9 +112,34 @@ def _npmrc_private_scopes(ctx: RepoContext) -> set:
             continue
         for m in re.finditer(r"(?m)^\s*@([\w.-]+):registry\s*=", text):
             out.add(m.group(1).lower())
-        for m in re.finditer(r"(?m)^\s*npmScopes:\s*$|^\s{2,}([\w.-]+):\s*$", text):
-            if m.group(1):
-                out.add(m.group(1).lower())
+        if rel == ".yarnrc.yml":
+            in_scopes = False
+            scopes_indent = 0
+            key_indent = None
+            for line in text.splitlines():
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
+                indent = len(line) - len(line.lstrip())
+                stripped = line.strip()
+                if not in_scopes:
+                    if re.fullmatch(r"npmScopes\s*:", stripped):
+                        in_scopes = True
+                        scopes_indent = indent
+                        key_indent = None
+                    continue
+                if indent <= scopes_indent:
+                    in_scopes = False
+                    if re.fullmatch(r"npmScopes\s*:", stripped):
+                        in_scopes = True
+                        scopes_indent = indent
+                        key_indent = None
+                    continue
+                if key_indent is None:
+                    key_indent = indent
+                if indent == key_indent:
+                    m = re.match(r"['\"]?@?([\w.-]+)['\"]?\s*:", stripped)
+                    if m:
+                        out.add(m.group(1).lower())
     return out
 
 
@@ -215,12 +242,14 @@ class DependenciesExtractor(Extractor):
             json_lock_texts: list = []
             for lname in _NPM_LOCKFILES:
                 lp = mf.parent / lname
-                if lp.is_file():
+                if ctx.exists(lp):
                     has_lock = True
                     lockfiles_present.append(ctx.rel(lp))
                     if lname in _NPM_JSON_LOCKS:
-                        json_lock_texts.append(ctx.text(lp))
-            installed = _npm_installed(json_lock_texts)
+                        lock_txt = ctx.text(lp)
+                        if lock_txt:
+                            json_lock_texts.append(lock_txt)
+            installed, lock_resolved = _parse_npm_json_locks(json_lock_texts)
             can_drift = bool(json_lock_texts)
             if not isinstance(data, dict):
                 continue
@@ -228,7 +257,7 @@ class DependenciesExtractor(Extractor):
             own = data.get("name")
             if isinstance(own, str) and own.strip():
                 local_names.add(own.strip())
-            resolved_once |= _npm_resolved_publicly(json_lock_texts)
+            resolved_once |= lock_resolved
 
             scripts = data.get("scripts") or {}
             if isinstance(scripts, dict):
@@ -244,11 +273,15 @@ class DependenciesExtractor(Extractor):
                                       "to a committed local file, or remove the lifecycle hook."})
 
             deps = {}
+            decl_block = {}
             for block in ("dependencies", "optionalDependencies"):
                 d = data.get(block)
                 if isinstance(d, dict):
                     deps.update(d)
+                    for pkg_name in d:
+                        decl_block[pkg_name] = block
             for name, spec in deps.items():
+                src_block = decl_block.get(name, "dependencies")
                 spec = str(spec)
                 if not spec.startswith(_NPM_INTENTIONAL) and not spec.startswith(("git", "http", "file", "link")):
                     declarations.append({"ecosystem": "npm", "name": name, "spec": spec, "file": rel})
@@ -270,7 +303,7 @@ class DependenciesExtractor(Extractor):
                     findings.append({
                         "kind": "lockfile-drift", "attack_class": "lockfile-drift",
                         "severity": "LOW", "confidence": "LOW", "file": rel,
-                        "detail": f"`{name}` is declared in {block} but does not appear in the lockfile — the "
+                        "detail": f"`{name}` is declared in {src_block} but does not appear in the lockfile — the "
                                   "manifest and lockfile have drifted, so `npm install` may resolve a version "
                                   "nobody reviewed. Regenerate the lockfile and commit it as a reviewable diff."})
 
@@ -289,7 +322,7 @@ class DependenciesExtractor(Extractor):
             ecosystems.add("pip")
             for lname in ("poetry.lock", "Pipfile.lock"):
                 lp = mf.parent / lname
-                if lp.is_file():
+                if ctx.exists(lp):
                     lockfiles_present.append(ctx.rel(lp))
             if mf.name == "pyproject.toml":
                 own = re.search(r'(?m)^\s*name\s*=\s*["\']([^"\']+)["\']', ctx.text(mf))
@@ -300,12 +333,12 @@ class DependenciesExtractor(Extractor):
                     line = raw.split("#", 1)[0].strip()
                     if not line or line.startswith(("-", "git+", "http")):
                         continue
-                    if "==" in line or "@" in line:
-                        continue                       # pinned (== or @ url/hash)
                     m = _PIP_LINE.match(line)
                     if m:
                         declarations.append({"ecosystem": "pip", "name": m.group(1),
                                              "spec": (m.group(2) or "").strip() or "*", "file": rel})
+                    if "==" in line or "@" in line:
+                        continue                       # pinned (== or @ url/hash)
                     if m and re.search(r"[<>~*!]|^[A-Za-z0-9._-]+$", (m.group(2) or "").strip() or m.group(1)):
                         unpinned.append({"file": rel, "name": m.group(1), "spec": (m.group(2) or "").strip() or "*",
                                          "reason": "unpinned pip requirement (no == pin)"})

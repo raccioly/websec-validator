@@ -43,7 +43,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 _HOSTS = {"registry.npmjs.org", "pypi.org"}
 CONNECT_TIMEOUT = 8
@@ -54,8 +54,8 @@ MAX_NAMES = 500
 _RETRY_AFTER = 1.5
 
 # Conservative: anything outside this is not a registry name we are willing to send anywhere.
-_NPM_NAME = re.compile(r"^(?:@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*$", re.I)
-_PYPI_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_NPM_NAME = re.compile(r"^(?:@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*$", re.I | re.ASCII)
+_PYPI_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", re.ASCII)
 
 
 def _check_url(url: str) -> None:
@@ -104,13 +104,19 @@ def url_for(ecosystem: str, name: str) -> str:
     if ecosystem == "npm":
         return "https://registry.npmjs.org/" + quote(name, safe="@/")
     if ecosystem == "pip":
-        return "https://pypi.org/simple/" + quote(name.lower().replace("_", "-").replace(".", "-"), safe="") + "/"
+        normalized = re.sub(r"[-_.]+", "-", name).lower()
+        return "https://pypi.org/simple/" + quote(normalized, safe="") + "/"
     raise ValueError(f"unsupported ecosystem: {ecosystem}")
 
 
 def valid_name(ecosystem: str, name: str) -> bool:
-    pattern = _NPM_NAME if ecosystem == "npm" else _PYPI_NAME
-    return bool(name) and len(name) <= 214 and bool(pattern.match(name))
+    if not isinstance(name, str) or not name or len(name) > 214 or ".." in name:
+        return False
+    if ecosystem == "npm":
+        return bool(_NPM_NAME.fullmatch(name))
+    if ecosystem == "pip":
+        return bool(_PYPI_NAME.fullmatch(name))
+    return False
 
 
 def probe(ecosystem: str, name: str, *, opener=None) -> dict:
@@ -125,22 +131,35 @@ def probe(ecosystem: str, name: str, *, opener=None) -> dict:
     request = Request(url, method="HEAD",
                       headers={"User-Agent": "websec-validator/registry",
                                "Accept-Encoding": "identity"})
-    client = opener or build_opener(_Redirect())
+    client = opener or build_opener(ProxyHandler({}), _Redirect())
+    deadline = time.monotonic() + ABSOLUTE_DEADLINE
     for attempt in (0, 1):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return {"state": "unknown", "reason": "deadline exceeded"}
         try:
-            with client.open(request, timeout=CONNECT_TIMEOUT) as response:
+            with client.open(request, timeout=min(CONNECT_TIMEOUT, max(0.1, remaining))) as response:
                 _check_url(response.geturl())
                 return {"state": "exists", "status": response.status}
         except HTTPError as error:
-            if error.code == 404:
-                return {"state": "missing", "status": 404}
-            if error.code in (429, 500, 502, 503, 504) and attempt == 0:
-                time.sleep(_RETRY_AFTER)
-                continue
-            return {"state": "unknown", "status": error.code,
-                    "reason": f"registry returned {error.code}"}
+            try:
+                if error.code == 404:
+                    return {"state": "missing", "status": 404}
+                if error.code in (429, 500, 502, 503, 504) and attempt == 0:
+                    if time.monotonic() + _RETRY_AFTER >= deadline:
+                        return {"state": "unknown", "status": error.code,
+                                "reason": f"registry returned {error.code}"}
+                    time.sleep(_RETRY_AFTER)
+                    continue
+                return {"state": "unknown", "status": error.code,
+                        "reason": f"registry returned {error.code}"}
+            finally:
+                try:
+                    error.close()
+                except Exception:
+                    pass
         except (URLError, TimeoutError, OSError) as error:
-            if attempt == 0:
+            if attempt == 0 and time.monotonic() + _RETRY_AFTER < deadline:
                 time.sleep(_RETRY_AFTER)
                 continue
             return {"state": "unknown", "reason": f"{type(error).__name__}"}

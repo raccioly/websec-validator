@@ -171,8 +171,8 @@ review gaps. T007/T008 are complete within these supported literal registration 
 
 ### External acceptance evidence, not an implementation claim
 
-- [ ] T034 Recover the original Swift V9 source if its author supplies it and replay spec 002
-  FR-013/SC-005. PR 151's complete immutable tree/history has no such source. Newly authored
+- [ ] T034 Recover the original Swift V9 source if its author supplies it and replay the
+  spec 002 Swift replay requirement/criteria. PR 151's complete immutable tree/history has no such source. Newly authored
   `lang_swift_vulnerable` tests the coverage disclosure but does not satisfy unchanged-original replay.
 
 ## Phase 8: Convergence

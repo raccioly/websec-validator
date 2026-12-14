@@ -42,7 +42,10 @@ def ctx(name):
 
 def tmp_ctx(files: dict):
     """Build a RepoContext over an inline {relpath: content} tree (for negative/fixed cases)."""
+    import atexit
+    import shutil
     d = Path(tempfile.mkdtemp())
+    atexit.register(shutil.rmtree, d, True)
     for rel, content in files.items():
         p = d / rel
         p.parent.mkdir(parents=True, exist_ok=True)

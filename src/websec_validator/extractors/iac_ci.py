@@ -33,20 +33,29 @@ def _gha_run_bodies(text: str) -> str:
     out: list = []
     i = 0
     while i < len(lines):
-        m = re.match(r"^(\s*)-?\s*run:\s*(.*)$", lines[i])
+        m = re.match(r"^(\s*)(?:-\s+)?run:\s*(.*)$", lines[i])
         if not m:
             i += 1
             continue
         indent, rest = len(m.group(1)), m.group(2).strip()
         if rest in ("|", "|-", "|+", ">", ">-", ">+", ""):     # block scalar → take indented body
             i += 1
+            body_indent = None
             while i < len(lines):
                 ln = lines[i]
-                if ln.strip() == "" or (len(ln) - len(ln.lstrip())) > indent:
+                if ln.strip() == "":
                     out.append(ln)
                     i += 1
-                else:
+                    continue
+                ln_indent = len(ln) - len(ln.lstrip())
+                if ln_indent <= indent:
                     break
+                if body_indent is None:
+                    body_indent = ln_indent
+                if ln_indent < body_indent:
+                    break
+                out.append(ln)
+                i += 1
             continue
         out.append(rest)
         i += 1
@@ -93,7 +102,7 @@ class IacCiExtractor(Extractor):
         findings = []
 
         # --- GitHub Actions ---
-        for wf in ctx.glob(".github/workflows/*.yml") + ctx.glob(".github/workflows/*.yaml"):
+        for wf in sorted(set(ctx.glob(".github/workflows/*.yml") + ctx.glob(".github/workflows/*.yaml"))):
             rel, text = ctx.rel(wf), ctx.text(wf)
             # Only contexts that land inside a `run:` script body are shell-injection sinks.
             contexts = sorted({context for context in UNTRUSTED.findall(_gha_run_bodies(text))

@@ -394,7 +394,7 @@ def sql_sinks(text: str) -> list[dict]:
             dynamic.extend(op for op in dynamic_operands(expression, constants) if op not in inert)
         if not dynamic:
             continue
-        bound = sorted({op for op in dynamic if re.split(r"[.\s(\[]", op, 1)[0] in params}
+        bound = sorted({op for op in dynamic if re.split(r"[.\s(\[]", op, maxsplit=1)[0] in params}
                        | {op for op in dynamic if _INLINE_REQUEST.search(op)})
         rows.append({"offset": call.start(), "end": close, "method": call[1],
                      "dynamic": dynamic[:6], "request_bound": bound[:6]})

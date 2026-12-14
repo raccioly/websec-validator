@@ -12,7 +12,10 @@ from websec_validator import enrichment  # noqa: E402
 
 
 def _repo(files: dict) -> Path:
+    import atexit
+    import shutil
     d = Path(tempfile.mkdtemp())
+    atexit.register(shutil.rmtree, d, True)
     for rel, text in files.items():
         p = d / rel
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -77,7 +80,9 @@ class ReachabilityTests(unittest.TestCase):
 
 class ExploitabilityTests(unittest.TestCase):
     def _cache(self, epss_rows="", kev_ids=()):
+        import shutil
         d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
         if epss_rows:
             (d / "epss.csv").write_text("cve,epss,percentile\n" + epss_rows)
         if kev_ids:
@@ -103,11 +108,12 @@ class ExploitabilityTests(unittest.TestCase):
         self.assertEqual(by["CVE-2000-1"]["severity"], "LOW")  # severity untouched
 
     def test_absent_cache_skips_gracefully(self):
-        empty = Path(tempfile.mkdtemp())
-        findings = [{"category": "sca", "cve": "CVE-2021-23337", "severity": "HIGH", "title": "x"}]
-        summary = enrichment.enrich_exploitability(findings, empty)
-        self.assertFalse(summary["available"])
-        self.assertNotIn("epss", findings[0])                  # nothing added, no crash
+        with tempfile.TemporaryDirectory() as empty_dir:
+            empty = Path(empty_dir)
+            findings = [{"category": "sca", "cve": "CVE-2021-23337", "severity": "HIGH", "title": "x"}]
+            summary = enrichment.enrich_exploitability(findings, empty)
+            self.assertFalse(summary["available"])
+            self.assertNotIn("epss", findings[0])                  # nothing added, no crash
 
     def test_non_cve_keys_ignored(self):
         cache = self._cache("CVE-2021-23337,0.9,0.99\n")

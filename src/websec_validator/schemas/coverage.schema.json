@@ -152,7 +152,9 @@
                   "enum": [
                     "completed",
                     "unknown",
-                    "manual"
+                    "manual",
+                    "not-applicable",
+                    "not_applicable"
                   ]
                 },
                 "examined": {

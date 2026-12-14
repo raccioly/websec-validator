@@ -662,8 +662,12 @@ def _parse_next_middleware(ctx: RepoContext) -> dict:
         txt = ctx.manifest(cand)
         if not txt:
             continue
-        matchers = re.findall(r"matcher\s*:\s*\[([^\]]*)\]", txt)
-        patterns = re.findall(r"['\"]([^'\"]+)['\"]", matchers[0]) if matchers else []
+        matchers = re.findall(r"matcher\s*:\s*(?:\[([^\]]*)\]|(['\"][^'\"]+['\"]))", txt)
+        if matchers:
+            raw_matcher = matchers[0][0] or matchers[0][1]
+            patterns = re.findall(r"['\"]([^'\"]+)['\"]", raw_matcher)
+        else:
+            patterns = []
         roles = [m for grp in ROLE.findall(txt) for m in grp if m]
         return {"present": True, "file": cand, "matchers": patterns,
                 "is_auth": bool(MW_AUTH.search(txt)), "role_checks": roles}
@@ -671,11 +675,21 @@ def _parse_next_middleware(ctx: RepoContext) -> dict:
 
 
 def _matcher_covers(path: str, matchers: list) -> bool:
+    norm_path = path or "/"
+    stripped_path = norm_path.lstrip("/")
     for m in matchers:
+        neg = re.search(r"\(\?!([^)]+)\)", m)
+        if neg:
+            excluded = [alt.strip("^$/") for alt in neg.group(1).split("|") if alt.strip()]
+            if any(alt and (stripped_path == alt or stripped_path.startswith(alt + "/"))
+                   for alt in excluded if re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*", alt)):
+                continue
+            if ".*" in m or ".+" in m:
+                return True
         base = m.split(":")[0].split("(")[0].rstrip("/*")
-        if base and path.startswith(base):
+        if base and (norm_path == base or norm_path.startswith(base + "/")):
             return True
-        if m.startswith("/(") or m == "/:path*":
+        if m == "/:path*" or m == "/(.*)" or (m.startswith("/(") and not neg):
             return True
     return False
 
@@ -710,8 +724,22 @@ class AuthzExtractor(Extractor):
                 results.append((service, result))
             first = results[0][1]
             combined = dict(first)
-            for key in ("mount_authed_factories", "roles_detected", "endpoint_guards",
-                        "write_endpoints_without_visible_guard", "unsafe_auth_decoders", "unverified_signature_routes"):
+            for key in ("mount_authed_factories", "roles_detected",
+                        "write_endpoints_without_visible_guard", "unverified_signature_routes"):
+                seen_vals: list = []
+                seen_keys: set = set()
+                for _service, result in results:
+                    for item in result[key]:
+                        item_key = repr(item) if isinstance(item, dict) else item
+                        if item_key not in seen_keys:
+                            seen_keys.add(item_key)
+                            seen_vals.append(item)
+                            if len(seen_vals) >= 200:
+                                break
+                    if len(seen_vals) >= 200:
+                        break
+                combined[key] = seen_vals
+            for key in ("endpoint_guards", "unsafe_auth_decoders"):
                 combined[key] = [row for _service, result in results for row in result[key]]
             for key in ("global_auth_middleware", "mount_auth_detected"):
                 combined[key] = any(result[key] for _service, result in results)
@@ -794,7 +822,10 @@ class AuthzExtractor(Extractor):
                 resolved, spec_security, operation_fn = _spec_handler(ctx, Path(cp), e)
                 if resolved:
                     cp = resolved
-            text = ctx.text(Path(cp)) if cp else ""
+            raw_text = ctx.text(Path(cp)) if cp else ""
+            text = (without_comments(raw_text, Path(cp).suffix.lower())
+                    if raw_text and not getattr(ctx, "service_scoped", False)
+                    else raw_text)
             # Narrow to the named operation when the spec identified one: nine operations can share
             # a file and disagree about auth, and crediting the file would clear the unguarded ones.
             scoped = operation_body(text, operation_fn, Path(cp).suffix.lower()) if operation_fn and not connexion else ""
@@ -870,7 +901,7 @@ class AuthzExtractor(Extractor):
                     row["central_auth_unresolved"] = True
             if guarded:
                 protected += 1
-            elif not text:
+            elif not analyzed:
                 unknown += 1
             else:
                 no_guard += 1

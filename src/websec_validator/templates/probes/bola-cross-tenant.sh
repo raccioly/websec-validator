@@ -26,7 +26,8 @@ import json
 c = json.load(open('$ctx'))['endpoints']
 cand = c.get('idor_candidates') or [w.split(' ',1)[1] for w in c.get('writes',[]) if ' ' in w]
 for p in cand:
-    print(p.split(' ',1)[1] if (' ' in p and p.split(' ',1)[0].isupper()) else p)
+    clean = p.split('  ')[0].strip()
+    print(clean.split(' ',1)[1] if (' ' in clean and clean.split(' ',1)[0].isupper()) else clean)
 " 2>/dev/null)
 [ "${#PATHS[@]}" -eq 0 ] && { echo "No tenant-scoped / IDOR-candidate routes in probe-context.json."; exit 2; }
 
@@ -48,4 +49,4 @@ echo "--- A → B's tenant ($GROUP_B) ---"; attack "$TOKEN_A" "$GROUP_B" "A→B"
 echo "--- B → A's tenant ($GROUP_A) ---"; attack "$TOKEN_B" "$GROUP_A" "B→A"
 echo "summary: $pass blocked · $leak potential leak(s)"
 [ "$leak" -gt 0 ] && echo "A 200 means the route served the OTHER tenant's id — confirm it's actually their data (not empty / your own), then debate-verify before reporting."
-exit "$leak"
+exit $((leak > 0 ? 1 : 0))

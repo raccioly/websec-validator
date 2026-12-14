@@ -151,17 +151,40 @@ def _references(expression: str) -> str:
     return re.sub(r"`(?:\\.|[^`])*`|\"(?:\\.|[^\"])*\"|'(?:\\.|[^'])*'", replace, expression)
 
 
+_JS_KEYWORDS = frozenset({
+    "const", "let", "var", "return", "if", "else", "for", "while", "do", "switch", "case",
+    "break", "continue", "true", "false", "null", "undefined", "new", "await", "async",
+    "function", "typeof", "void", "this", "try", "catch", "finally", "throw", "in", "of",
+})
+_IDENT_RE = re.compile(r"\b[A-Za-z_$]\w*\b")
+
+
 def _untrusted_value(expression: str, prefix: str, depth: int = 0) -> bool:
-    references = _references(expression)
-    if UNTRUSTED_VAR.search(references):
-        return True
-    if depth >= 8:
-        return True  # unresolved deep alias chain cannot establish a trusted prompt value
-    for name in re.findall(r"\b[A-Za-z_$]\w*\b", references):
-        assignments = list(re.finditer(r"\b(?:const|let|var)?\s*" + re.escape(name)
-                                      + r"\s*=(?!=)\s*([^;\n]+)", prefix))
-        if any(_untrusted_value(item[1], prefix[:item.start()], depth + 1) for item in assignments):
+    """Bounded iterative reachability from UNTRUSTED_VAR through local JS assignments."""
+    stack: list[tuple[str, int, int]] = [(expression, len(prefix), depth)]
+    visited: set[tuple[str, int]] = set()
+    steps = 0
+    while stack:
+        expr, limit, cur_depth = stack.pop()
+        steps += 1
+        if steps > 2000:
+            return False
+        references = _references(expr)
+        if UNTRUSTED_VAR.search(references):
             return True
+        if cur_depth >= 8:
+            continue
+        scope_prefix = prefix[:limit]
+        for name in _IDENT_RE.findall(references):
+            if name in _JS_KEYWORDS:
+                continue
+            state = (name, limit)
+            if state in visited:
+                continue
+            visited.add(state)
+            pattern = re.compile(r"\b(?:const|let|var)?\s*" + re.escape(name) + r"\s*=(?!=)\s*([^;\n]+)")
+            for item in pattern.finditer(scope_prefix):
+                stack.append((item[1], item.start(), cur_depth + 1))
     return False
 
 

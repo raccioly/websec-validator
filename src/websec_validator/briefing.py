@@ -14,10 +14,7 @@ def _update_advisory(facts):
     return "\n".join("> " + line for line in text.splitlines())
 
 
-def _data(value):
-    """Single-line quoted evidence; Markdown syntax stays inside a code span."""
-    from .fixprompt import _quoted
-    return "`" + _quoted(value).replace("|", "\\u007c") + "`"
+from .fixprompt import _data
 
 
 def _bullets(items, empty="_(none)_", cap=40):

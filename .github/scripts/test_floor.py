@@ -85,7 +85,8 @@ def count_in_subprocess(tests_dir: Path) -> int:
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     result = subprocess.run([sys.executable, str(Path(__file__).resolve()),
                              "--count-only", str(tests_dir)],
-                            capture_output=True, text=True, env=env)
+                            capture_output=True, text=True, env=env,
+                            stdin=subprocess.DEVNULL, timeout=120)
     if result.returncode != 0:
         raise DiscoveryError((result.stdout + result.stderr).strip().splitlines()[-1]
                              if (result.stdout + result.stderr).strip() else "counter failed")
@@ -101,18 +102,20 @@ def count_at_ref(repo: Path, ref: str, tests_subdir: str = "tests") -> int:
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp) / "base"
         subprocess.run(["git", "-C", str(repo), "worktree", "add", "--detach", "--quiet",
-                        str(target), ref], check=True, capture_output=True, text=True)
+                        str(target), ref], check=True, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=60)
         try:
             return count_in_subprocess(target / tests_subdir)
         finally:
             subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(target)],
-                           check=False, capture_output=True)
+                           check=False, capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
 
 
 def resolve_base(repo: Path, base_ref: str, head_ref: str = "HEAD") -> str | None:
     """Merge-base of head and base_ref; None when it cannot be determined."""
     for args in (["merge-base", head_ref, base_ref], ["rev-parse", f"{base_ref}^{{commit}}"]):
-        result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+        result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                                stdin=subprocess.DEVNULL, timeout=30)
         if result.returncode == 0 and result.stdout.strip():
             return result.stdout.strip()
     return None
@@ -120,7 +123,7 @@ def resolve_base(repo: Path, base_ref: str, head_ref: str = "HEAD") -> str | Non
 
 def removal_reason(repo: Path, ref: str = "HEAD") -> str | None:
     result = subprocess.run(["git", "-C", str(repo), "log", "-1", "--format=%B", ref],
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
     if result.returncode != 0:
         return None
     found = TRAILER.search(result.stdout)

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 
+from ._catalog import DATASTORES, NODE_FRAMEWORKS, PY_FRAMEWORKS
 from .base import Extractor, RepoContext, is_script_file, is_test_file
 from .profiles import analyze as analyze_profiles, manifest_paths, node_metadata
 
@@ -36,21 +37,7 @@ def _product_first(ctx: RepoContext, paths: list, repo_has_product: bool) -> lis
         return product
     return [] if repo_has_product else paths
 
-NODE_FRAMEWORKS = {"express": "express", "fastify": "fastify", "koa": "koa",
-                   "@nestjs/core": "nestjs", "next": "next", "@hapi/hapi": "hapi",
-                   "next-auth": "nextauth", "@remix-run": "remix", "svelte": "sveltekit",
-                   "@apollo/server": "apollo-graphql", "graphql": "graphql",
-                   "@angular/core": "angular", "react": "react", "react-native": "react-native"}
-PY_FRAMEWORKS = {"fastapi": "fastapi", "flask": "flask", "django": "django",
-                 "starlette": "starlette", "sanic": "sanic", "tornado": "tornado",
-                 "aiohttp": "aiohttp"}
-DATASTORES = {"pg": "postgres", "postgres": "postgres", "mysql": "mysql",
-              "mysql2": "mysql", "mongodb": "mongo", "mongoose": "mongo",
-              "@aws-sdk/client-dynamodb": "dynamodb", "@aws-sdk/lib-dynamodb": "dynamodb",
-              "dynamodb": "dynamodb", "redis": "redis", "ioredis": "redis",
-              "sqlite": "sqlite", "prisma": "prisma(sql)", "sequelize": "sql-orm",
-              "typeorm": "sql-orm", "drizzle-orm": "sql-orm", "sqlalchemy": "sql-orm",
-              "psycopg2": "postgres", "pymongo": "mongo", "boto3": "aws"}
+# Re-exported from ._catalog so callers of stack.* continue to work without cycles.
 
 
 class StackExtractor(Extractor):

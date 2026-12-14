@@ -17,12 +17,28 @@ Nothing in the tool's own output disclosed that the engine was not from PyPI.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import sys
 from importlib import metadata
 from pathlib import Path
 
 DIST = "websec-validator"
+
+
+def detector_revision(root: Path | None = None) -> str:
+    """Hash shipped implementation and rule/template data, including dirty edits."""
+    root = Path(__file__).parent if root is None else root
+    digest = hashlib.sha256()
+    for directory, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d.casefold() != ".local" and d != "__pycache__")
+        for name in sorted(files):
+            path = Path(directory) / name
+            if path.suffix in {".py", ".json", ".yaml", ".yml", ".md", ".sh", ".bash", ".txt"} and not path.is_symlink():
+                digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+                digest.update(path.read_bytes())
+    return "sha256:" + digest.hexdigest()
 
 
 def _direct_url(dist) -> dict | None:
@@ -100,10 +116,10 @@ def describe(dist_name: str = DIST) -> dict:
         result["source"] = "editable"
         result["detail"] = (f"editable install of {url} — the version string does not "
                             "identify the working-tree contents")
-    elif info.get("vcs_info"):
+    elif isinstance(info.get("vcs_info"), dict) and info["vcs_info"]:
         vcs = info["vcs_info"]
         result["source"] = "vcs"
-        result["detail"] = f"{vcs.get('vcs', 'vcs')} checkout of {url}@{vcs.get('commit_id', '?')[:12]}"
+        result["detail"] = f"{vcs.get('vcs', 'vcs')} checkout of {url}@{str(vcs.get('commit_id', '?'))[:12]}"
     elif url.startswith("file://"):
         result["source"] = "local-file"
         result["detail"] = (f"installed from {url} — `pipx upgrade` / `pip install -U` re-resolve "
@@ -125,7 +141,13 @@ def lines(dist_name: str = DIST) -> list[str]:
            f"  python:   {sys.executable}"]
     imported = info.get("imported_from") or ""
     location = info.get("location") or ""
-    if imported and location and not imported.startswith(location):
+    inside = True
+    if imported and location:
+        try:
+            inside = Path(imported).resolve().is_relative_to(Path(location).resolve())
+        except (ValueError, OSError):
+            inside = False
+    if imported and location and not inside:
         out.append(f"  ⚠ importing {imported}, which is NOT inside the installed distribution "
                    f"at {location} — the reported version describes the install, not this code.")
     if info["trusted_index"] is False or info["source"] == "no-metadata":

@@ -95,16 +95,47 @@ def fastapi_guards(source: str) -> dict | None:
         function = functions.get(call.args[0].id)
         if function is None or function.decorator_list:
             return False
-        # Deliberately narrow straight-line shape: verified value, rejection,
-        # return of that value. Exceptions/branches/wrappers cannot assert safety.
+        # Deliberately narrow straight-line shape: verified value (bare or inside try/except),
+        # rejection, and return of that value. Branches/wrappers cannot assert safety.
+        def _is_auth_reject_raise(stmt):
+            if not isinstance(stmt, ast.Raise) or stmt.exc is None:
+                return False
+            exception = stmt.exc
+            return (isinstance(exception, ast.Call) and imported(exception.func, 'fastapi.HTTPException')
+                    and any(kw.arg == 'status_code' and isinstance(kw.value, ast.Constant)
+                            and kw.value.value in (401, 403) for kw in exception.keywords))
+
+        def _valid_decode_assign(stmt):
+            if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1:
+                return None, None
+            target, decode = stmt.targets[0], stmt.value
+            if not (isinstance(target, ast.Name) and isinstance(decode, ast.Call)
+                    and imported(decode.func, 'jwt.decode') and len(decode.args) == 2
+                    and not any(isinstance(arg, ast.Starred) for arg in decode.args)):
+                return None, None
+            return target, decode
+
         body = function.body
-        if len(body) != 3 or not isinstance(body[0], ast.Assign) or len(body[0].targets) != 1:
+        target = decode = None
+        if len(body) == 3:
+            target, decode = _valid_decode_assign(body[0])
+            check, returned = body[1], body[2]
+        elif (len(body) == 3 and isinstance(body[0], ast.Try) and not body[0].orelse
+              and not body[0].finalbody and len(body[0].body) == 1 and body[0].handlers):
+            target, decode = _valid_decode_assign(body[0].body[0])
+            if not all(len(h.body) == 1 and _is_auth_reject_raise(h.body[0]) for h in body[0].handlers):
+                return False
+            check, returned = body[1], body[2]
+        elif (len(body) == 2 and isinstance(body[0], ast.Try) and not body[0].orelse
+              and not body[0].finalbody and len(body[0].body) == 2 and body[0].handlers
+              and isinstance(body[0].body[1], ast.If) and not body[0].body[1].orelse):
+            target, decode = _valid_decode_assign(body[0].body[0])
+            if not all(len(h.body) == 1 and _is_auth_reject_raise(h.body[0]) for h in body[0].handlers):
+                return False
+            check, returned = body[0].body[1], body[1]
+        else:
             return False
-        assignment, check, returned = body
-        target, decode = assignment.targets[0], assignment.value
-        if not (isinstance(target, ast.Name) and isinstance(decode, ast.Call)
-                and imported(decode.func, 'jwt.decode') and len(decode.args) == 2
-                and not any(isinstance(arg, ast.Starred) for arg in decode.args)):
+        if target is None or decode is None:
             return False
         parameters = [*function.args.posonlyargs, *function.args.args]
         defaults = dict(zip([arg.arg for arg in parameters[-len(function.args.defaults):]],
@@ -127,13 +158,9 @@ def fastapi_guards(source: str) -> dict | None:
         if not (isinstance(check, ast.If) and not check.orelse
                 and isinstance(check.test, ast.UnaryOp) and isinstance(check.test.op, ast.Not)
                 and isinstance(check.test.operand, ast.Name) and check.test.operand.id == target.id
-                and len(check.body) == 1 and isinstance(check.body[0], ast.Raise)):
+                and len(check.body) == 1 and _is_auth_reject_raise(check.body[0])):
             return False
-        exception = check.body[0].exc
-        rejected = (isinstance(exception, ast.Call) and imported(exception.func, 'fastapi.HTTPException')
-                    and any(kw.arg == 'status_code' and isinstance(kw.value, ast.Constant)
-                            and kw.value.value in (401, 403) for kw in exception.keywords))
-        return (rejected and isinstance(returned, ast.Return) and isinstance(returned.value, ast.Name)
+        return (isinstance(returned, ast.Return) and isinstance(returned.value, ast.Name)
                 and returned.value.id == target.id)
 
     results = {}

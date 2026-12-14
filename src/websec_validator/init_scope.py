@@ -31,6 +31,7 @@ directory still gates.
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import date, timedelta
 from pathlib import Path
@@ -119,14 +120,21 @@ def _count_files(root: Path, rel_dir: str, limit: int = 5000) -> int:
     """How many files live under this directory — the evidence for proposing it."""
     try:
         base = root / rel_dir
-        if not base.is_dir():
+        if base.is_symlink() or not base.is_dir():
             return 0
         n = 0
-        for p in base.rglob("*"):
-            if n >= limit:
-                break
-            if p.is_file():
-                n += 1
+        for current, subdirs, files in os.walk(base, topdown=True, followlinks=False,
+                                               onerror=lambda _e: None):
+            here = Path(current)
+            subdirs[:] = [d for d in sorted(subdirs)
+                          if d.casefold() != ".local" and d not in SKIP_DIRS
+                          and not (here / d).is_symlink()]
+            for name in files:
+                p = here / name
+                if not p.is_symlink() and p.is_file():
+                    n += 1
+                    if n >= limit:
+                        return n
         return n
     except OSError:
         return 0
@@ -225,26 +233,30 @@ def propose(target: Path, ctx: RepoContext | None = None, *, ledger: dict | None
     # `backend/capacity-test/` is proposed just as readily as a root-level `tests/`.
     seen: dict = {}
     try:
-        for path in root.rglob("*"):
-            if not path.is_dir():
-                continue
-            rel = path.relative_to(root).as_posix()
-            parts = rel.split("/")
-            if any(seg in SKIP_DIRS for seg in parts):
-                continue
-            if len(parts) > 4:            # keep the walk (and the proposal list) bounded
-                continue
-            for name, reason in _CANDIDATE_DIRS:
-                if parts[-1].lower() != name:
+        resolved_root = root.resolve()
+        for current, subdirs, _files in os.walk(resolved_root, topdown=True, followlinks=False,
+                                                onerror=lambda _e: None):
+            here = Path(current)
+            rel_here = "" if here == resolved_root else here.relative_to(resolved_root).as_posix()
+            parts_here = [] if not rel_here else rel_here.split("/")
+            kept = []
+            for d in sorted(subdirs):
+                if d.casefold() == ".local" or d in SKIP_DIRS or (here / d).is_symlink():
                     continue
-                # Do not propose a directory nested inside one we already propose — the parent
-                # glob already covers it, and two overlapping rules read as a mistake.
-                if any(rel.startswith(prior + "/") for prior in seen):
+                if len(parts_here) + 1 > 4:
                     continue
-                n = _count_files(root, rel)
-                if n:
-                    seen[rel] = {"path": f"{rel}/", "reason": reason, "files": n}
-                break
+                kept.append(d)
+                rel = f"{rel_here}/{d}" if rel_here else d
+                for name, reason in _CANDIDATE_DIRS:
+                    if d.lower() != name:
+                        continue
+                    if any(rel.startswith(prior + "/") for prior in seen):
+                        break
+                    n = _count_files(resolved_root, rel)
+                    if n:
+                        seen[rel] = {"path": f"{rel}/", "reason": reason, "files": n}
+                    break
+            subdirs[:] = kept
     except OSError:
         pass
 

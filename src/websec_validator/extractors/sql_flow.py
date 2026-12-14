@@ -8,6 +8,7 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass, replace
 import re
+import warnings
 
 MAX_NODES = 20_000
 MAX_SCOPES = 128
@@ -153,10 +154,19 @@ class Analysis:
                 return Value(frozenset({node.lineno}))
             return Value(value.sources, value.assignments, False, value.uncertain)
         if isinstance(node, ast.Call):
-            receiver = self.value(node.func.value, env, depth + 1) if isinstance(node.func, ast.Attribute) else Value()
+            if isinstance(node.func, ast.Attribute):
+                receiver = self.value(node.func.value, env, depth + 1)
+                if receiver.callable_kind == 'sqlalchemy' and node.func.attr in {'text', 'select'}:
+                    function_value = Value(callable_kind=node.func.attr)
+                elif receiver.request and node.func.attr in REQUEST_FIELDS:
+                    function_value = Value(frozenset({node.lineno}))
+                else:
+                    function_value = Value(receiver.sources, receiver.assignments, False, receiver.uncertain)
+            else:
+                receiver = Value()
+                function_value = self.value(node.func, env, depth + 1)
             args = [self.value(arg, env, depth + 1) for arg in node.args]
             keywords = {kw.arg: self.value(kw.value, env, depth + 1) for kw in node.keywords}
-            function_value = self.value(node.func, env, depth + 1)
             if isinstance(node.func, ast.Attribute) and node.func.attr in {'execute', 'executemany', 'query', 'raw'}:
                 query = args[0] if args else merge(*(keywords.get(key, Value()) for key in ('statement', 'query', 'sql')))
                 if query.sources and query.predicate:
@@ -379,7 +389,9 @@ def analyze(source, budget=None, *, analysis_type=Analysis, candidate_pattern=QU
             raise LimitReached('aggregate Python query-flow budget exceeded')
         budget.source_bytes += size
         analysis = analysis_type(source, budget)
-        tree = ast.parse(source)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            tree = ast.parse(source)
         for _node in ast.walk(tree):
             result['nodes'] += 1
             budget.nodes += 1
