@@ -53,7 +53,7 @@ Outputs:
 | `sarif-file` | SARIF from this attempt; never from an earlier `latest` run |
 | `execution-complete` | `"true"` or `"false"`: whether the requested execution completed |
 | `exit-code` | The exact `websec run` exit code: `0`, `1`, `2` or `3` (see [Exit codes](#exit-codes)). Empty if the run's artifacts could not be selected |
-| `summary-markdown` | Path to `websec-summary.md` written inside `run-directory` (severity counts, baseline delta, gate verdict/exit code, coverage gaps, run directory) |
+| `summary-markdown` | Path to `websec-summary.md` written inside `run-directory` (severity counts, baseline delta, gate verdict/exit code, coverage gaps, run directory). When running in GitHub Actions (`GITHUB_STEP_SUMMARY` set), the Action also appends it to the job summary automatically |
 
 The Action does these steps:
 
@@ -234,9 +234,9 @@ three-dot (`<ref>...HEAD`) semantics, the same view a pull request shows. websec
 `in-changed-file` or `in-changed-hunk`. It writes exact added-line ranges to `diff-scope.json`.
 `--fail-on` narrows to changed files, so a pull request does not fail on debt it did not touch.
 
-Pass the `diff` input on the Action, fetch full history so the base branch resolves, and write
-`steps.<id>.outputs.summary-markdown` (`websec-summary.md`) to `$GITHUB_STEP_SUMMARY`.
-*Illustrative; adapt and test it in your repository:*
+Pass the `diff` input on the Action and fetch full history so the base branch resolves.
+In GitHub Actions, the Action writes `websec-summary.md` (`summary-markdown`) and appends it
+directly to `$GITHUB_STEP_SUMMARY`. *Illustrative; adapt and test it in your repository:*
 
 ```yaml
 name: websec PR diff
@@ -273,11 +273,6 @@ jobs:
           require-complete: "true"
           upload-sarif: "false"
           out: ${{ runner.temp }}/websec-review
-      - name: Publish job summary
-        if: always() && steps.websec.outputs.summary-markdown != ''
-        env:
-          SUMMARY_FILE: ${{ steps.websec.outputs.summary-markdown }}
-        run: cat "$SUMMARY_FILE" >> "$GITHUB_STEP_SUMMARY"
 ```
 
 Suppose the ref does not resolve, for example because history is shallow. Then websec records a

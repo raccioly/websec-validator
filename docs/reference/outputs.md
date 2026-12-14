@@ -64,6 +64,7 @@ These commands write elsewhere, or write nothing:
 | `FACTS.json` | Every run | JSON, `schema_version: "2.0"` | [`facts.schema.json`](../../src/websec_validator/schemas/facts.schema.json) | Agents, MCP `websec_recon`, `websec dynamic`, custom tooling |
 | `coverage.json` | Every run | JSON | [`coverage.schema.json`](../../src/websec_validator/schemas/coverage.schema.json) | CI gates, auditors, anyone deciding whether a clean run means anything |
 | `findings-ledger.json` | Every run | JSON, `schema_version: "2.0"` | [`ledger.schema.json`](../../src/websec_validator/schemas/ledger.schema.json) | `--baseline`, `websec feedback`, `websec intel reassess`, `websec calibrate --ledger`, `websec attest`, dashboards |
+| `websec.baseline.json` | `websec baseline write` | JSON, `schema_version: "1.0"` | [`baseline.schema.json`](../../src/websec_validator/schemas/baseline.schema.json) | Checked-in PR gating (`--baseline websec.baseline.json`), GitHub Action `baseline` input |
 | `findings.envelope.json` | Every run | JSON, `schema_version: "2.0"` | None shipped; wraps the ledger | Non-GitHub CI, dashboards |
 | `results.sarif` | Every run, even with no findings | SARIF 2.1.0 | [OASIS SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/sarif-v2.1.0-os.html) | GitHub Code Scanning, GitLab, Azure DevOps, DefectDojo, VS Code SARIF viewer |
 | `attack-surface.json` | Every run | JSON | — | Planning; briefing §3a |
@@ -368,8 +369,8 @@ such as a CI artifact.
 ## Versioned contract
 
 `FACTS.json`, `findings-ledger.json` and `findings.envelope.json` carry `schema_version: "2.0"`.
-JSON Schemas ship in the package: `schemas/facts.schema.json`, `schemas/ledger.schema.json` and
-`schemas/coverage.schema.json`. Coverage is embedded in facts, ledger and envelope, and SARIF's
+JSON Schemas ship in the package: `schemas/facts.schema.json`, `schemas/ledger.schema.json`,
+`schemas/coverage.schema.json`, and `schemas/baseline.schema.json`. Coverage is embedded in facts, ledger and envelope, and SARIF's
 execution status reflects partial checks. Fingerprint V2 preserves V1 migration aliases. SARIF
 lifecycle states use its legal enum and keep richer lifecycle metadata in properties.
 websec reads `.websec-ignore` from the selected target by default, through the same contained read

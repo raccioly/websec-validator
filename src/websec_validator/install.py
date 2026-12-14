@@ -218,12 +218,23 @@ def _resolve_root(project_dir: Path, user: bool) -> Path:
 
 def _dest(host: str, project_dir: Path, user: bool) -> Path:
     cfg = HOSTS[host]
-    root = _resolve_root(project_dir, user)
+    raw_root = Path.home() if user else project_dir.resolve()
     rel = cfg.user_path if user else cfg.project_path
+    rel_path = Path(rel)
+    if rel_path.is_absolute() or ".." in rel_path.parts:
+        raise ValueError(f"invalid destination path: {rel}")
+    if user:
+        candidate = raw_root / rel
+        # Dotfile managers commonly symlink user config directories (~/.claude -> ~/dotfiles/.claude).
+        # Allow parent directory symlinks in user home scope while still refusing symlinked leaf files.
+        if candidate.is_symlink():
+            raise ValueError(f"refusing symlink in destination path: {candidate}")
+        return candidate
+    root = raw_root.resolve()
     candidate = root / rel
-    # Reject symlinks along the path inside root before resolving, so symlinks cannot redirect writes.
+    # Reject symlinks along the path inside project root before resolving, so symlinks cannot redirect writes.
     cur = root
-    for part in Path(rel).parts:
+    for part in rel_path.parts:
         cur = cur / part
         if cur.is_symlink():
             raise ValueError(f"refusing symlink in destination path: {cur}")
@@ -325,8 +336,12 @@ def install(host: str, *, project_dir: Path | None = None, user: bool = False,
         stripped = _strip_block(existing)
         if stripped:
             from .output import write_bytes
-            root = _resolve_root(project_dir, user)
-            write_bytes(root, cfg.user_path if user else cfg.project_path, stripped.encode("utf-8"))
+            if user:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                write_bytes(dest.parent, dest.name, stripped.encode("utf-8"), mode=0o644)
+            else:
+                root = _resolve_root(project_dir, False)
+                write_bytes(root, cfg.project_path, stripped.encode("utf-8"), mode=0o644)
             return f"removed websec-validator block from {dest}"
         dest.unlink()
         return f"removed websec-validator block from {dest} (file was empty, deleted)"
@@ -334,8 +349,12 @@ def install(host: str, *, project_dir: Path | None = None, user: bool = False,
     updated = (_skill_content(host) if cfg.style == "skill"
                else _upsert_block(existing or "", _block_content()))
     from .output import write_bytes
-    root = _resolve_root(project_dir, user)
-    write_bytes(root, cfg.user_path if user else cfg.project_path, updated.encode("utf-8"))
+    if user:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        write_bytes(dest.parent, dest.name, updated.encode("utf-8"), mode=0o644)
+    else:
+        root = _resolve_root(project_dir, False)
+        write_bytes(root, cfg.project_path, updated.encode("utf-8"), mode=0o644)
     if cfg.style == "skill":
         return f"installed {cfg.label} skill ({scope}): {dest}"
     verb = "updated" if span else "wrote"

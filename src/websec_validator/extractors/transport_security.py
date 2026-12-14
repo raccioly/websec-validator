@@ -17,6 +17,7 @@ rollout UNDER-reports cascading failures (the first block masks the rest).
 
 from __future__ import annotations
 
+import ast
 import re
 
 from .base import Extractor, RepoContext, is_script_file, is_test_file
@@ -87,24 +88,138 @@ _TLS_DISABLE_ALWAYS = re.compile(
     r"|\bInsecureSkipVerify\s*:\s*true\b"
     r"|ssl\._create_unverified_context\b"
     r"|\bverify_ssl\s*=\s*False\b")
-_TLS_PY_VERIFY_FALSE = re.compile(r"\bverify\s*=\s*False\b")
-_PY_HTTP_TLS_CTX = re.compile(r"\b(?:requests|httpx|session|urllib|aiohttp)\b", re.I)
-_PY_JWT_DECODE = re.compile(r"\bjwt\.decode\b")
+_PY_HTTP_CLIENTS = ("requests", "httpx", "aiohttp", "urllib3")
+_PY_HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "request"}
+_PY_HTTP_RECEIVER_HINT = ("session", "client", "http", "requests", "httpx", "aiohttp")
+_PY_HTTP_CTORS = {
+    ("requests", "session"),
+    ("httpx", "client"),
+    ("httpx", "asyncclient"),
+    ("aiohttp", "clientsession"),
+    ("urllib3", "poolmanager"),
+    ("urllib3", "proxymanager"),
+    ("urllib3", "httpsconnectionpool"),
+}
+_PY_HTTP_CTOR_NAMES = {name for _, name in _PY_HTTP_CTORS}
+_TLS_PY_SAME_LINE_FALLBACK = re.compile(
+    r"\b(?:requests|httpx|aiohttp|urllib3)\.[A-Za-z_]\w*\([^\n]*\bverify\s*=\s*False\b"
+)
+
+
+def _py_call_names(node: ast.AST) -> list[str]:
+    parts: list[str] = []
+    cur = node
+    while isinstance(cur, (ast.Attribute, ast.Call)):
+        if isinstance(cur, ast.Attribute):
+            parts.append(cur.attr)
+            cur = cur.value
+        else:
+            cur = cur.func
+    if isinstance(cur, ast.Name):
+        parts.append(cur.id)
+    parts.reverse()
+    return parts
+
+
+def _is_py_http_tls_call(
+    func: ast.AST,
+    bound_clients: set[str],
+    imported_http_funcs: set[str],
+    http_modules: set[str],
+) -> bool:
+    parts = [p.lower() for p in _py_call_names(func)]
+    if not parts:
+        return False
+    if parts[0] in http_modules:
+        return True
+    if len(parts) == 1 and parts[0] in imported_http_funcs:
+        return True
+    if len(parts) >= 2 and parts[-1] in _PY_HTTP_METHODS:
+        receiver = ".".join(parts[:-1])
+        return (
+            receiver in bound_clients
+            or parts[0] in bound_clients
+            or any(hint in receiver for hint in _PY_HTTP_RECEIVER_HINT)
+        )
+    return False
 
 
 def _has_python_http_verify_false(code: str) -> bool:
-    """Detect Python HTTP client `verify=False` without misclassifying `jwt.decode(..., verify=False)`."""
-    for m in _TLS_PY_VERIFY_FALSE.finditer(code):
-        if in_literal(code, m.start()):
-            continue
-        window = code[max(0, m.start() - 300):m.start()]
-        if _PY_JWT_DECODE.search(window):
-            last_jwt = window.rfind("jwt.decode")
-            last_http = max((window.lower().rfind(tok) for tok in ("requests", "httpx", "session", "urllib", "aiohttp")), default=-1)
-            if last_jwt > last_http:
-                continue
-        if _PY_HTTP_TLS_CTX.search(window):
+    """Detect Python HTTP client `verify=False` via AST without matching unrelated calls like `jwt.decode`."""
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError):
+        return any(not in_literal(code, m.start()) for m in _TLS_PY_SAME_LINE_FALLBACK.finditer(code))
+
+    http_modules = set(_PY_HTTP_CLIENTS)
+    imported_http_funcs: set[str] = set()
+    imported_http_ctors: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.split(".", 1)[0].lower()
+                if root in _PY_HTTP_CLIENTS:
+                    http_modules.add((alias.asname or root).lower())
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            root = node.module.split(".", 1)[0].lower()
+            if root in _PY_HTTP_CLIENTS:
+                for alias in node.names:
+                    orig = alias.name.lower()
+                    bound = (alias.asname or alias.name).lower()
+                    if orig in _PY_HTTP_METHODS:
+                        imported_http_funcs.add(bound)
+                    if orig in _PY_HTTP_CTOR_NAMES:
+                        imported_http_ctors.add(bound)
+
+    def _is_ctor_call(expr: ast.AST | None) -> bool:
+        if not isinstance(expr, ast.Call):
+            return False
+        parts = [p.lower() for p in _py_call_names(expr.func)]
+        if len(parts) >= 2 and parts[0] in http_modules and (
+            (parts[0], parts[-1]) in _PY_HTTP_CTORS or parts[-1] in _PY_HTTP_CTOR_NAMES
+        ):
             return True
+        return len(parts) == 1 and parts[0] in imported_http_ctors
+
+    bound_clients: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and _is_ctor_call(node.value):
+            for tgt in node.targets:
+                if isinstance(tgt, (ast.Name, ast.Attribute)):
+                    name = ".".join(p.lower() for p in _py_call_names(tgt))
+                    if name:
+                        bound_clients.add(name)
+        elif isinstance(node, ast.AnnAssign) and node.value is not None and _is_ctor_call(node.value):
+            if isinstance(node.target, (ast.Name, ast.Attribute)):
+                name = ".".join(p.lower() for p in _py_call_names(node.target))
+                if name:
+                    bound_clients.add(name)
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                if _is_ctor_call(item.context_expr) and isinstance(item.optional_vars, (ast.Name, ast.Attribute)):
+                    name = ".".join(p.lower() for p in _py_call_names(item.optional_vars))
+                    if name:
+                        bound_clients.add(name)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            for kw in node.keywords:
+                if kw.arg in {"verify", "verify_ssl"} and isinstance(kw.value, ast.Constant) and kw.value.value is False:
+                    if kw.arg == "verify_ssl" or _is_py_http_tls_call(
+                        node.func, bound_clients, imported_http_funcs, http_modules
+                    ):
+                        return True
+        elif isinstance(node, ast.Assign):
+            if isinstance(node.value, ast.Constant) and node.value.value is False:
+                for tgt in node.targets:
+                    if isinstance(tgt, ast.Attribute) and tgt.attr in {"verify", "verify_ssl"}:
+                        owner = ".".join(p.lower() for p in _py_call_names(tgt.value))
+                        if (
+                            tgt.attr == "verify_ssl"
+                            or owner in bound_clients
+                            or any(h in owner for h in _PY_HTTP_RECEIVER_HINT)
+                        ):
+                            return True
     return False
 
 

@@ -259,7 +259,7 @@ def _scanner_binary(scanner: Scanner) -> str:
 
 def _semgrep(target: Path, out: Path, excludes=()) -> list:
     binary = "opengrep" if (not shutil.which("semgrep") and shutil.which("opengrep")) else "semgrep"
-    cmd = [binary, "scan", "--config", "auto", "--metrics=off", "--json", "--output", str(out)]
+    cmd = [binary, "scan", "--config", "auto", "--json", "--output", str(out)]
     rules = _bundled_rules_dir()
     if rules:
         cmd += ["--config", rules]      # bundled rules run ALONGSIDE auto — the repo-wide multiplier

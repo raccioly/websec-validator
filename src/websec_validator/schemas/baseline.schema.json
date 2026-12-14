@@ -1,0 +1,130 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/raccioly/websec-validator/schemas/baseline.schema.json",
+  "title": "websec-validator compact baseline",
+  "description": "Schema for deterministic, secret-free compact baselines emitted by `websec baseline write`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "format",
+    "fingerprint_version",
+    "tool_version",
+    "ruleset_digest",
+    "entries"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "format": {
+      "const": "websec-compact-baseline"
+    },
+    "fingerprint_version": {
+      "type": "integer",
+      "minimum": 2
+    },
+    "tool_version": {
+      "type": "string"
+    },
+    "ruleset_digest": {
+      "type": "string"
+    },
+    "known_attack_classes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "known_rule_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fingerprint",
+          "fingerprint_version",
+          "attack_class",
+          "category",
+          "severity"
+        ],
+        "properties": {
+          "fingerprint": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fingerprint_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "attack_class": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "CRITICAL",
+              "HIGH",
+              "MEDIUM",
+              "LOW",
+              "INFO",
+              "UNKNOWN"
+            ]
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "cve": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "sink": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "parameter": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "acknowledged"
+            ]
+          },
+          "kev": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

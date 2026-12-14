@@ -133,6 +133,21 @@ def run(main=None) -> int:
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
                 for key, value in outputs.items():
                     stream.write(f"{key}={value}\n")
+        step_summary = os.environ.get("GITHUB_STEP_SUMMARY", "")
+        if step_summary and not Path(step_summary).is_symlink():
+            sfd = None
+            try:
+                sfd = os.open(step_summary, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o644)
+                with os.fdopen(sfd, "w", encoding="utf-8") as sstream:
+                    sfd = None
+                    sstream.write(summary_md)
+            except OSError as summary_error:
+                if sfd is not None:
+                    try:
+                        os.close(sfd)
+                    except OSError:
+                        pass
+                print(f"websec action: could not write GITHUB_STEP_SUMMARY: {summary_error}", file=sys.stderr)
         print(f"websec action: exit {rc}; current attempt {attempt}; execution_complete={complete}")
         return rc
     except (ValueError, KeyError, TypeError, OSError) as error:

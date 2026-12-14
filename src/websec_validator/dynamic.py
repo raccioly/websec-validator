@@ -304,6 +304,7 @@ def cross_tenant_bola(cfg: dict, facts: dict) -> dict:
     if (a.get("tenant") == b.get("tenant") or a["token"] == b["token"]
             or any(x.get("tenant") is None for x in (a, b))):
         return {"error": "agents are not in two distinct tenants", "state": "inconclusive"}
+    _validate_http_url(str(cfg.get("target", "")))
     controls = cfg.get("bola_controls") or {}
     identity_path = controls.get("identity_path", "")
     identities = controls.get("identities") or {}
@@ -325,7 +326,10 @@ def cross_tenant_bola(cfg: dict, facts: dict) -> dict:
     for path in endpoints:
         markers = (controls.get("resources") or {}).get(path) or {}
         for atk, vic, victim_name, direction in ((a, b, "agentB", "A→B"), (b, a, "agentA", "B→A")):
-            url = _join_target(cfg["target"], path.replace("{" + param + "}", str(vic["tenant"])))
+            try:
+                url = _join_target(cfg["target"], path.replace("{" + param + "}", str(vic["tenant"])))
+            except ValueError:
+                continue
             marker = markers.get(victim_name)
             owner_ok, private_ok = False, False
             if identity_ok and marker and markers.get("agentA") != markers.get("agentB"):
@@ -412,6 +416,7 @@ def unauth_reachability(target: str, facts: dict, max_endpoints: int = 50) -> di
     """STRICT read-only: GET each genuine data-read endpoint with NO auth, to see
     which are reachable unauthenticated. Skips side-effecting GETs and any path
     with an unfilled {param}. Records status + byte size only (never the body)."""
+    _validate_http_url(target)
     eps = []
     for e in (facts.get("routes") or {}).get("endpoints", []):
         p = e.get("path", "")
@@ -425,7 +430,12 @@ def unauth_reachability(target: str, facts: dict, max_endpoints: int = 50) -> di
     results, skipped = [], [e.get("path") for e in (facts.get("routes") or {}).get("endpoints", [])
                             if e.get("method") == "GET" and SIDE_EFFECTING.search(e.get("path", ""))]
     for path in eps:
-        code, body = _request("GET", _join_target(target, path), token=None, timeout=15)
+        try:
+            url = _join_target(target, path)
+            code, body = _request("GET", url, token=None, timeout=15)
+        except ValueError:
+            skipped.append(path)
+            continue
         n = len(body) if isinstance(body, str) else 0
         if code in (401, 403):
             verdict = "protected"
@@ -491,6 +501,7 @@ def write_auth_enforcement(target: str, facts: dict, max_endpoints: int = 80) ->
     Empty bodies and dummy ids reduce impact but cannot guarantee a handler will not mutate.
     Neither validation errors nor successful HTTP responses alone confirm missing authentication.
     """
+    _validate_http_url(target)
     eps = []
     for e in (facts.get("routes") or {}).get("endpoints", []):
         p = e.get("path", "")
@@ -500,10 +511,14 @@ def write_auth_enforcement(target: str, facts: dict, max_endpoints: int = 80) ->
     eps = _all_eps[:max_endpoints]
     over_cap = max(0, len(_all_eps) - max_endpoints)
 
-    results = []
+    results, skipped = [], []
     for method, path in eps:
-        url = _join_target(target, re.sub(r"\{[^}]+\}", "websec-nonexistent-id", path))
-        code, body = _request(method, url, token=None, data=b"{}")
+        try:
+            url = _join_target(target, re.sub(r"\{[^}]+\}", "websec-nonexistent-id", path))
+            code, body = _request(method, url, token=None, data=b"{}")
+        except ValueError as err:
+            skipped.append({"method": method, "path": path, "reason": str(err)})
+            continue
         if code in (401, 403):
             verdict = "auth-enforced"
         elif code in (301, 302, 303, 307, 308):
@@ -537,10 +552,13 @@ def write_auth_enforcement(target: str, facts: dict, max_endpoints: int = 80) ->
     enforced = sum(1 for r in results if r["verdict"] == "auth-enforced")
     fail_open = len(results) >= 3 and enforced == 0 and bool(candidates)
     unreachable = bool(results) and all(r["status"] is None for r in results)
+    skip_reasons = sorted({row["reason"] for row in skipped if row.get("reason")})
+    skip_note = "; ".join(skip_reasons)
     return {
         "note": "Status observations only: validation can precede authentication and a 2xx may be public or "
                 "a soft denial. Confirm expected policy and actual protected behavior before labeling a vulnerability.",
         "tested": len(results),
+        "skipped": skipped,
         "state": "not-tested" if not results else "blocked" if all(r["state"] == "blocked" for r in results) else "inconclusive",
         "auth_enforced": enforced,
         "no_auth_gate": missing,
@@ -554,9 +572,16 @@ def write_auth_enforcement(target: str, facts: dict, max_endpoints: int = 80) ->
                                and all(r["state"] == "blocked" for r in results),
         "warning": (f"⚠ TARGET UNREACHABLE — every request to {target} failed at the transport layer. "
                     "This is NOT a clean result: nothing was tested."
-                    if unreachable else (FAIL_OPEN_WARNING if fail_open else "")),
+                    if unreachable else (
+                        FAIL_OPEN_WARNING if fail_open else (
+                            f"skipped {len(skipped)} write endpoint(s): {skip_note}"
+                            if (not results and skipped) else ""
+                        )
+                    )),
         "summary": (f"⚠ TARGET UNREACHABLE — {len(results)} endpoint(s) failed at transport layer; this is NOT an all-clear"
                     if unreachable else
+                    f"{len(skipped)} write endpoint(s) skipped ({skip_note or 'policy'}) — 0 tested"
+                    if (not results and skipped) else
                     f"{enforced}/{len(results)} write endpoints enforce auth · "
                     f"{len(candidates)} unauthenticated response candidate(s) · "
                     f"{sum(r['state'] == 'inconclusive' for r in results)} inconclusive")
@@ -588,6 +613,7 @@ def forged_token_bypass(target: str, facts: dict, cookie_names=None,
     Status changes alone do not prove a signature bypass: validate legitimate identities and
     protected resource behavior before confirmation. GET-only unless explicitly enabled for writes.
     """
+    _validate_http_url(target)
     forged = _forge_jwt({"sub": "websec-forged", "email": "websec-forged@example.com",
                          "role": "admin", "roles": ["admin"], "exp": 9999999999})
     cookie_names = list(cookie_names or [])
@@ -603,11 +629,15 @@ def forged_token_bypass(target: str, facts: dict, cookie_names=None,
     targets = _all_targets[:max_endpoints]
     over_cap = max(0, len(_all_targets) - max_endpoints)
 
-    results, bypassed, candidates = [], [], []
+    results, bypassed, candidates, skipped = [], [], [], []
     for method, path in targets:
-        url = _join_target(target, path)
-        body = b"{}" if method in WRITE_VERBS else None
-        base_code, _ = _request(method, url, token=None, data=body)
+        try:
+            url = _join_target(target, path)
+            body = b"{}" if method in WRITE_VERBS else None
+            base_code, _ = _request(method, url, token=None, data=body)
+        except ValueError as err:
+            skipped.append({"method": method, "path": path, "reason": str(err)})
+            continue
         if base_code not in _GATED_CODES:
             continue  # only routes that are gated WITHOUT auth tell us anything about forgery
         # Bearer first (cheapest, most universal); only forge into each known auth cookie if
@@ -634,12 +664,18 @@ def forged_token_bypass(target: str, facts: dict, cookie_names=None,
         if hit:
             candidates.append(row)
 
+    skip_reasons = sorted({row["reason"] for row in skipped if row.get("reason")})
+    skip_note = "; ".join(skip_reasons)
     return {
         "target": target,
         "mode": "present an UNSIGNED/bogus-sig JWT (far-future exp) to each gated route; "
                 "response difference is a lead; verify protected behavior and legitimate identity controls",
         "token_locations": ["Authorization: Bearer"] + [f"cookie:{c}" for c in cookie_names],
         "tested": len(results),
+        "skipped": skipped,
+        "state": ("not-tested" if not results else
+                  "candidate" if candidates else
+                  "rejected" if all(r["verdict"] == "rejected" for r in results) else "inconclusive"),
         "bypassed": bypassed,
         "candidates": candidates,
         "results": results,
@@ -648,7 +684,10 @@ def forged_token_bypass(target: str, facts: dict, cookie_names=None,
         # against, so "all rejected the forged token" would be an affirmative all-clear for a probe
         # that never ran (it read that way on every redirect-gated app before _GATED_CODES).
         "inconclusive": not results or bool(over_cap) or any(r["verdict"] != "rejected" for r in results),
-        "summary": ("⚠ INCONCLUSIVE — no route returned a gated (401/403/3xx) baseline, so the "
+        "summary": (f"⚠ NOT TESTED — {len(skipped)} endpoint(s) skipped ({skip_note or 'policy'}), "
+                    "0 tested; this is NOT a pass"
+                    if (not results and skipped) else
+                    "⚠ INCONCLUSIVE — no route returned a gated (401/403/3xx) baseline, so the "
                     "forged-token probe had nothing to test. This is NOT a pass: check the target is "
                     "up and that these routes really require auth."
                     if not results else

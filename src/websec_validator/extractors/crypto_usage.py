@@ -303,22 +303,40 @@ _NON_CREDENTIAL_ARGUMENT = re.compile(
 # hardened). Anchored with fullmatch: `md5(password.toString())`, `md5(Math.random() + pw)` and
 # `md5(JSON.stringify({password}))` are NOT exempt — only an argument that IS the random source.
 _NONCE_ARGUMENT = re.compile(
-    r"Math\.random\(\s*\)(?:\.toString\(\s*\d*\s*\))?(?:\.(?:slice|substring|substr)\(\s*\d+\s*(?:,\s*\d+\s*)?\))?"
-    r"|(?:uuid\.v4|uuidv4|(?:crypto\.)?randomUUID)\(\s*\)"
-    r"|crypto\.randomBytes\(\s*\d+\s*\)(?:\.toString\(\s*['\"]\w+['\"]\s*\))?")
+    r"Math\s*\.\s*random\(\s*\)(?:\s*\.\s*toString\(\s*\d*\s*\))?(?:\s*\.\s*(?:slice|substring|substr)\(\s*\d+\s*(?:,\s*\d+\s*)?\))?"
+    r"|(?:uuid\s*\.\s*v4|uuidv4|(?:crypto\s*\.\s*)?randomUUID)\(\s*\)"
+    r"|(?:crypto\s*\.\s*)?randomBytes\(\s*\d+\s*\)(?:\s*\.\s*toString\(\s*['\"][\w-]+['\"]\s*\))?")
 _STRINGIFY_ARGUMENT = re.compile(r"JSON\.stringify\(\s*([A-Za-z_$][\w$]*)((?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*\)")
 _PASSWORDISH = re.compile(r"pass|pwd|\bpw\b|\bpw_|credential|secret|token", re.I)
 
 
 def _nonce_argument(argument: str, scope: dict) -> bool:
-    """Whole-argument random source, or JSON of an outer-scope non-credential value.
+    """Whole-argument random source, local random-bytes binding, or outer-scope JSON value.
 
     `JSON.stringify(x)` is exempt only when `x` is not credential-named, not a parameter of the
     password-named function, and not bound inside it — a renamed password (`hashPassword(pw)` →
     `JSON.stringify(pw)`, or `const pw = req.body.p`) stays flagged. Unknown params never exempt.
+    A simple local identifier initialized directly from `_NONCE_ARGUMENT` (e.g. a reset token
+    from `randomBytes(32).toString('hex')`) with no reassignment is also a random nonce, not a
+    user-chosen password.
     """
     if _NONCE_ARGUMENT.fullmatch(argument):
         return True
+    ident_match = re.fullmatch(
+        r"([A-Za-z_$][\w$]*)(?:\s*\.\s*toString\(\s*(?:['\"][\w-]+['\"]|\d+)?\s*\))?",
+        argument,
+    )
+    if ident_match and ident_match.group(1) not in scope.get("params", []):
+        ident = ident_match.group(1)
+        body = scope.get("body", "")
+        decl = re.search(
+            r"\b(?:const|let|var)\s+" + re.escape(ident) + r"(?:\s*:\s*[^=;\n]+)?\s*=\s*([^;]+?)(?=;|\n(?!\s*\.)|\Z)",
+            body,
+        )
+        if decl and _NONCE_ARGUMENT.fullmatch(decl.group(1).strip()):
+            rest = body[:decl.start()] + body[decl.end():]
+            if not re.search(r"(?<![\w$.])" + re.escape(ident) + r"\s*(?:=(?!=)|[-+*/%&|^]=)", rest):
+                return True
     match = _STRINGIFY_ARGUMENT.fullmatch(argument)
     if not match or not scope.get("simple_params") or _PASSWORDISH.search(argument):
         return False
@@ -328,6 +346,46 @@ def _nonce_argument(argument: str, scope: dict) -> bool:
     bound = re.compile(r"(?<![\w$.])" + re.escape(root) + r"\s*=(?!=)"
                        r"|\b(?:const|let|var)\s+[^;=]*?(?<![\w$])" + re.escape(root) + r"(?![\w$])")
     return not bound.search(scope.get("body", ""))
+
+
+_TOKEN_WORDS = frozenset({"token", "nonce", "code", "otp", "digest"})
+_CREDENTIAL_WORDS = frozenset({
+    "pass", "password", "passwd", "passphrase", "pwd", "pw",
+    "credential", "credentials", "secret", "secrets",
+})
+
+
+def _token_digest_argument(argument: str, scope: dict) -> bool:
+    """True when `argument` names a token/nonce/code/otp/digest rather than a password."""
+    match = re.fullmatch(
+        r"([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*)"
+        r"(?:\s*\.\s*(?:trim\(\s*\)|toString\(\s*(?:['\"][\w-]+['\"]|\d+)?\s*\)))*",
+        argument,
+    )
+    if not match:
+        return False
+    segments = [seg.strip() for seg in match.group(1).split(".") if seg.strip()]
+    if not segments:
+        return False
+    split_words = lambda s: {w.lower() for w in re.findall(r"[A-Z]+(?=[A-Z][a-z]|\b)|[A-Z]?[a-z]+|\d+", s)}
+    leaf_words = split_words(segments[-1])
+    if not (leaf_words & _TOKEN_WORDS):
+        return False
+    for seg in segments:
+        if split_words(seg) & _CREDENTIAL_WORDS:
+            return False
+    ident_expr = segments[0] if len(segments) == 1 else ""
+    if ident_expr:
+        body = scope.get("body", "")
+        for assign in re.finditer(
+            r"(?<![\w$.])" + re.escape(ident_expr) + r"(?:\s*:\s*[^=;\n]+)?\s*=(?!=)\s*([^;\n]+)",
+            body,
+        ):
+            if re.search(_PW + r"|\b(?:pw|credential)\b", assign.group(1), re.I):
+                return False
+        if re.search(r"(?:pass(?:word|wd|phrase)?|\bpwd\b|\bpw\b)\s*:\s*" + re.escape(ident_expr) + r"\b", body, re.I):
+            return False
+    return True
 
 
 _METADATA_SUFFIXES = {"name", "type", "id", "method", "algorithm", "class", "url", "uri",
@@ -664,7 +722,8 @@ class CryptoUsageExtractor(Extractor):
                         # that, and the exception belongs to its own argument, not to the function.
                         if argument not in {"codeVerifier", "code_verifier"} \
                                 and not _NON_CREDENTIAL_ARGUMENT.search(argument) \
-                                and not _nonce_argument(argument, scope):
+                                and not _nonce_argument(argument, scope) \
+                                and not _token_digest_argument(argument, scope):
                             weak = True
             if weak:
                 add("HIGH", "weak-password-hash", "weak-password-hash", rel,

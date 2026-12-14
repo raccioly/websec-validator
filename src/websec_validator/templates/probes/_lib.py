@@ -18,6 +18,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -133,8 +134,45 @@ def shell_curl(args: list[str]) -> int:
             options.extend((arg, value))
             if arg in {"-X", "--request"}:
                 method, explicit = value, True
-            if arg in {"-H", "--header", "-d", "--data", "--data-raw", "--data-binary"} and value.startswith("@"):
+            if arg in {"-H", "--header", "-d", "--data", "--data-raw", "--data-binary", "-w", "--write-out"} and value.startswith("@"):
                 raise ValueError("reading local files with @ is disallowed in draft probes")
+            if arg in {"-o", "--output", "-D", "--dump-header"}:
+                temp_root = Path(tempfile.gettempdir()).resolve()
+                if value not in {"-", os.devnull, "/dev/null"}:
+                    out_p = Path(value).expanduser()
+                    try:
+                        resolved_out = out_p.resolve()
+                        allowed_out = (
+                            not out_p.is_symlink()
+                            and not resolved_out.is_dir()
+                            and resolved_out.is_relative_to(temp_root)
+                        )
+                    except OSError:
+                        allowed_out = False
+                    if not allowed_out:
+                        raise ValueError("curl -o/-D outputs in draft probes are limited to '-', /dev/null, or temp files")
+            if arg in {"-F", "--form"}:
+                for part in value.split(";"):
+                    for sep in ("=@", "=<"):
+                        if sep in part:
+                            fpath = part.split(sep, 1)[1].strip().strip('"\'')
+                            p = Path(fpath)
+                            bare_missing = (
+                                bool(fpath) and "/" not in fpath and "\\" not in fpath
+                                and not fpath.startswith("~") and fpath not in {".", ".."}
+                                and not p.exists() and not p.is_symlink()
+                            )
+                            if not bare_missing:
+                                expanded = p.expanduser()
+                                temp_root = Path(tempfile.gettempdir()).resolve()
+                                try:
+                                    resolved = expanded.resolve()
+                                    allowed = (not expanded.is_symlink() and resolved.is_file()
+                                               and resolved.is_relative_to(temp_root))
+                                except OSError:
+                                    allowed = False
+                                if not allowed:
+                                    raise ValueError("curl -F/@ file reads in draft probes are limited to regular temp files")
             if arg in {"-d", "--data", "--data-raw", "--data-binary", "-F", "--form"}:
                 body = True
             i += 2
