@@ -34,7 +34,7 @@ def checked_path(base: Path, relative: str | Path) -> Path:
     return path
 
 
-def write_bytes(base: Path, relative: str | Path, content: bytes) -> Path:
+def write_bytes(base: Path, relative: str | Path, content: bytes, *, mode: int | None = None) -> Path:
     path = checked_path(base, relative)
     path.parent.mkdir(parents=True, exist_ok=True)
     path = checked_path(base, relative)
@@ -43,6 +43,8 @@ def write_bytes(base: Path, relative: str | Path, content: bytes) -> Path:
     try:
         if path.exists() and hasattr(os, "fchmod"):
             os.fchmod(fd, stat.S_IMODE(path.lstat().st_mode))
+        elif mode is not None and hasattr(os, "fchmod"):
+            os.fchmod(fd, mode)
         with os.fdopen(fd, "wb") as handle:
             fd = None
             handle.write(content)
@@ -54,5 +56,5 @@ def write_bytes(base: Path, relative: str | Path, content: bytes) -> Path:
     return path
 
 
-def write_text(base: Path, relative: str | Path, content: str) -> Path:
-    return write_bytes(base, relative, content.encode("utf-8"))
+def write_text(base: Path, relative: str | Path, content: str, *, mode: int | None = None) -> Path:
+    return write_bytes(base, relative, content.encode("utf-8"), mode=mode)

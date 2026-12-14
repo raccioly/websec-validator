@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Semgrep `--config auto` compatibility (`scanners.py`)**: removed `--metrics=off` so Semgrep 1.186+ runs `--config auto` without exiting `2` (`Cannot create auto config when metrics are off`).
+- **`weak-password-hash` false positives on random & submitted reset tokens (`crypto_usage.py`)**: resolved single-assignment `randomBytes(...)` locals in `_nonce_argument` and exempted token/nonce/otp/digest-named arguments (including verify-side `formData.get("token")` lookups) via `_token_digest_argument` while keeping password-named compounds and renamed password variables flagged.
+- **SSTI word boundary, separator-anchored ReDoS literals, and sink span cap (`surface.py`)**: added `\b` before the `ssti` callee alternation so `getTemplate()` / `upsertTemplate()` no longer fire; exempted separator-anchored static regex literals (`/^[a-z]{2}(?:-[a-z]+)+-\d+$/`, `/^\{...(?:\.[a-z0-9][a-z0-9-]*)+...\}$/`) and labeled genuine static nested-quantifier literals accurately rather than `"dynamic expression"`; raised sink scan caps from 400 to 4000 chars so multi-line SQL/exec calls are not dropped.
+- **`upload-matrix.sh` stored-URL extraction**: printed the validated same-origin URL before exiting `0` so stored-upload checks run instead of failing with an empty URL.
+- **Per-route resilience and skip reporting in `dynamic.py`**: validated base target URLs up front, caught malformed/policy-skipped routes inside each probe loop instead of aborting the whole run, and recorded explicit `skipped` entries + `not-tested` reasons when `write_auth_enforcement` / `forged_token_bypass` skip non-localhost write targets.
+- **Private pip direct URLs (`dependencies.py`)**: skipped PEP 508 `name @ url` lines before queuing PyPI existence lookups.
+- **Python TLS `verify=False` AST detection (`transport_security.py`)**: replaced the 300-char regex window with Python AST callee/attribute matching tracking bound `Session`/`Client`/`ClientSession`/`PoolManager` instances, `.verify = False`, and chained constructors (`requests.Session().get(...)`), plus a same-line fallback for syntax-error files, while excluding `jwt.decode` / `gpg.verify_file` / unrelated `parse(..., verify=False)`.
+- **Proxy, install, probe transport, config-filter, Action summary, and file mode polish**: restored system proxy handling in `registry.py`; allowed symlinked parent directories (e.g. dotfile-managed `~/.claude`) in `install --user` while still refusing leaf symlinks; restored `0644` permissions on new `install` and `baseline write` files; blocked `-w @file` and non-temp `-o`/`-D` paths alongside non-temp `-F @file` uploads in `probes/_lib.py`; restored `*.config.*` non-runtime config filtering while preserving suffixed runtime configs (`auth.config.ts`, `firebase-admin.config.ts`, etc.); added strict `schemas/baseline.schema.json`, docs links, and fault-isolated `$GITHUB_STEP_SUMMARY` writing in `scripts/run-action.py`.
+
 ## [0.27.0] — 2026-12-14
 
 ### Added

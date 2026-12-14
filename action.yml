@@ -65,7 +65,7 @@ outputs:
     description: "Exact `websec run` exit code: 0 clean, 1 gating findings (fail-on/baseline), 2 usage or configuration error, 3 incomplete execution. Empty if the run's artifacts could not be selected."
     value: ${{ steps.scan.outputs.exit_code }}
   summary-markdown:
-    description: "Path to websec-summary.md written in this run folder (counts by severity, baseline delta, gate verdict/exit code, coverage gaps, and run directory)."
+    description: "Path to websec-summary.md written in this run folder (and appended to $GITHUB_STEP_SUMMARY when set): counts by severity, baseline delta, gate verdict/exit code, coverage gaps, and run directory."
     value: ${{ steps.scan.outputs.summary_markdown }}
 
 runs:

@@ -29,7 +29,7 @@ try() {  # name, file, content-type
   url=$(printf '%s' "$loc" | grep -iE '^(location|x-stored-url|url):' | awk '{print $2}' | head -1)
   printf '  upload %-10s ' "$1"
   if [ -z "$url" ]; then echo "(no stored URL in response headers — inspect manually / the body)"; return; fi
-  url=$(python3 -c 'import sys,urllib.parse as u; t=u.urlsplit(sys.argv[1]); r=u.urljoin(sys.argv[1], sys.argv[2]); p=u.urlsplit(r); sys.exit(0 if (p.scheme in {"http","https"} and p.netloc==t.netloc) else 1) or print(r)' "$TARGET" "$url" 2>/dev/null) || { echo "(skipped non-same-origin stored URL)"; return; }
+  url=$(python3 -c 'import sys,urllib.parse as u; t=u.urlsplit(sys.argv[1]); r=u.urljoin(sys.argv[1], sys.argv[2]); p=u.urlsplit(r); (print(r) if (p.scheme in {"http","https"} and p.netloc==t.netloc) else sys.exit(1))' "$TARGET" "$url" 2>/dev/null) || { echo "(skipped non-same-origin stored URL)"; return; }
   hdr=$(curl -s -m 10 -D - -o /dev/null "$url" 2>/dev/null | tr -d '\r')
   cto=$(printf '%s' "$hdr" | grep -iE 'x-content-type-options' | head -1)
   ct=$(printf '%s' "$hdr"  | grep -iE '^content-type:' | head -1)

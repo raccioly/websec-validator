@@ -53,12 +53,12 @@ SINKS = {
         r"\s*\(\s*[^)\n;]{0,160}?" + _REQ_SRC)),
     "command-injection": ("ssrf-probes", None, re.compile(
         r"(?:child_process\.exec|\bexecSync|\bexec|\bspawn|os\.system|os\.popen"
-        r"|subprocess\.(?:run|call|check_output|Popen|getoutput|getstatusoutput))\s*\([^)]{0,400}"
+        r"|subprocess\.(?:run|call|check_output|Popen|getoutput|getstatusoutput))\s*\([^)]{0,4000}"
         + _U + r"|shell\s*=\s*True")),
     "sql-injection": ("bola-write-verbs", "sql", re.compile(
-        r"(?:\.query|\.execute|\.raw|cursor\.execute|sequelize\.query|knex\.raw)\s*\([^)]{0,400}(?:\$\{|\+|%\s*[\(%]|\.format\s*\(|f['\"])"
-        r"|\.\$(?:query|execute)RawUnsafe\s*\((?!\s*(?:'[^']*'|\"[^\"]*\"|`[^`$]*`)\s*[,)])[^)]{0,400}"
-        r"|\bsql\.raw\s*\((?!\s*(?:'[^']*'|\"[^\"]*\"|`[^`$]*`)\s*\))[^)]{0,400}")),
+        r"(?:\.query|\.execute|\.raw|cursor\.execute|sequelize\.query|knex\.raw)\s*\([^)]{0,4000}(?:\$\{|\+|%\s*[\(%]|\.format\s*\(|f['\"])"
+        r"|\.\$(?:query|execute)RawUnsafe\s*\((?!\s*(?:'[^']*'|\"[^\"]*\"|`[^`$]*`)\s*[,)])[^)]{0,4000}"
+        r"|\bsql\.raw\s*\((?!\s*(?:'[^']*'|\"[^\"]*\"|`[^`$]*`)\s*\))[^)]{0,4000}")),
     "nosql-injection": ("bola-write-verbs", "nosql", re.compile(
         r"\.(?:find|findOne|update|updateOne|deleteOne|aggregate)\s*\(\s*(?:req\.|request\.)|\$where")),
     "path-traversal": ("bola-write-verbs", None, re.compile(
@@ -73,21 +73,21 @@ SINKS = {
         # modal/dialog API (LightningConfirm, MUI/Material dialogs), and no file API takes an options
         # object first.
         r"|(?<![\w$.])open|\b(?:fs(?:\.promises)?|fsPromises|os|io|codecs|gzip|bz2|lzma|tarfile|zipfile|File)\.open"
-        r")\s*\((?!\s*\{)[^,)]{0,400}" + _U
-        + r"|(?:os\.path\.join|path\.(?:join|resolve))\s*\([^)]{0,400}" + _U)),
+        r")\s*\((?!\s*\{)[^,)]{0,4000}" + _U
+        + r"|(?:os\.path\.join|path\.(?:join|resolve))\s*\([^)]{0,4000}" + _U)),
     "ssti": ("ssrf-probes", None, re.compile(
-        r"(?:render_template_string|renderString|nunjucks\.renderString|ejs\.render|pug\.compile|Handlebars\.compile|new\s+Template|Template)\s*\([^)]{0,400}"
+        r"\b(?:render_template_string|renderString|nunjucks\.renderString|ejs\.render|pug\.compile|Handlebars\.compile|new\s+Template|Template)\s*\([^)]{0,4000}"
         + _U)),
     "open-redirect": ("bola-write-verbs", None, re.compile(
-        r"(?:res\.redirect|HttpResponseRedirect|RedirectResponse|return\s+redirect)\s*\([^)]{0,400}"
+        r"(?:res\.redirect|HttpResponseRedirect|RedirectResponse|return\s+redirect)\s*\([^)]{0,4000}"
         + _U
-        + r"|res\.setHeader\s*\(\s*['\"]Location['\"]\s*,[^)]{0,400}" + _U)),
+        + r"|res\.setHeader\s*\(\s*['\"]Location['\"]\s*,[^)]{0,4000}" + _U)),
     "insecure-deserialization": ("bola-write-verbs", None, re.compile(
         r"pickle\.loads?\s*\(|cPickle\.loads?\s*\(|yaml\.load\s*\((?![^)]{0,200}Loader)|yaml\.load\s*\([^)]{0,200}\bLoader\s*=\s*(?:yaml\.)?(?:Unsafe|Full)?Loader\b|node-serialize.*unserialize\s*\(|\bunserialize\s*\(")),
     "xxe": ("ssrf-probes", None, re.compile(
         r"libxmljs\.parseXml\s*\(|lxml\.etree\.(?:parse|fromstring|XML)\s*\(|xml\.etree\.ElementTree\.(?:parse|fromstring)\s*\(|new\s+DOMParser")),
     "prototype-pollution": ("mass-assignment", None, re.compile(
-        r"(?:_\.merge|_\.mergeWith|_\.defaultsDeep|Object\.assign)\s*\([^)]{0,400}(?:req\.|request\.)|\.update\s*\([^)]{0,400}request\.(?:json|get_json|form)")),
+        r"(?:_\.merge|_\.mergeWith|_\.defaultsDeep|Object\.assign)\s*\([^)]{0,4000}(?:req\.|request\.)|\.update\s*\([^)]{0,4000}request\.(?:json|get_json|form)")),
     # Mass-assignment via object SPREAD — `{...record, ...req.body}` (client overwrites ANY field) or
     # the shorthand `{...record, tier}` (a PRIVILEGED field pulled from a same-named var — the
     # tier-downgrade / role-escalation class). User-input marker is inline; the privileged-field list
@@ -101,9 +101,9 @@ SINKS = {
         r"|\{\s*\.\.\.[\w.$]+[^{}]{0,80}?,\s*(?:role|roles|tier|plan|isAdmin|is_admin|admin|permissions?"
         r"|balance|credits|isOwner|isSuperuser|superuser)\s*[,}]")),
     "redos": ("ssrf-probes", None, re.compile(
-        r"new\s+RegExp\s*\([^)]{0,400}(?:req\.|request\.|\+)|re\.(?:compile|match|search|fullmatch)\s*\([^,)]{0,400}(?:request\.|f['\"])")),
+        r"new\s+RegExp\s*\([^)]{0,4000}(?:req\.|request\.|\+)|re\.(?:compile|match|search|fullmatch)\s*\([^,)]{0,4000}(?:request\.|f['\"])")),
     "eval-injection": ("bola-write-verbs", None, re.compile(
-        r"\beval\s*\([^)]{0,400}" + _U + r"|new\s+Function\s*\([^)]{0,400}" + _U)),
+        r"\beval\s*\([^)]{0,4000}" + _U + r"|new\s+Function\s*\([^)]{0,4000}" + _U)),
     # Var-arg SSRF: an http client called with a BARE identifier first-arg (not a string literal) —
     # e.g. `axios.get(mediaUrl, {…})` a file away from `req.query.url` (REF-PENTEST #1, which the
     # same-line `ssrf` class above misses). Emits the `ssrf-outbound-http` key probes.py waits for.
@@ -128,8 +128,8 @@ SINKS = {
     # that occurrence. Other controls remain unverified metadata beside the lead.
     "xss": ("xss-verify", None, re.compile(
         r"\.(?:inner|outer)HTML\s*=\s*[^;=][^;]{0,140}?(?:\$\{|`|\+|req\.|request\.|props\.|params\b|state\.|location\.|searchParams|\.value\b)"
-        r"|\.insertAdjacentHTML\s*\([^)]{0,400}(?:\$\{|`|\+|req\.|props\.|params\b|state\.|location\.)"
-        r"|document\.write(?:ln)?\s*\([^)]{0,400}(?:\$\{|`|\+|req\.|location\.|params\b|search)"
+        r"|\.insertAdjacentHTML\s*\([^)]{0,4000}(?:\$\{|`|\+|req\.|props\.|params\b|state\.|location\.)"
+        r"|document\.write(?:ln)?\s*\([^)]{0,4000}(?:\$\{|`|\+|req\.|location\.|params\b|search)"
         # dangerouslySetInnerHTML / v-html require a USER-INFLUENCED __html expr — a static string literal
         # (a service-worker registration snippet, an inline <style>) is not XSS (real-repo FP: a real app).
         r"|dangerouslySetInnerHTML\s*=\s*\{\{\s*__html\s*:\s*(?![^}]*(?:DOMPurify|sanitiz))[^}]*(?:\$\{|`|\+|req\.|props\.|params|state\.|data\.|content|body|markdown|html\b|value)"
@@ -308,8 +308,86 @@ _REGEX_LITERAL = re.compile(
 _UNBOUNDED_QUANTIFIER = re.compile(r"[+*]|\{\d+,\}")
 
 
+_PUNCT_SEPARATORS = frozenset(".-_:,;/")
+_UNESCAPED_SEPARATORS = frozenset("-_:,;")
+
+
+def _is_separator_anchored(group_inner: str) -> bool:
+    """True when a quantified group starts with one mandatory punctuation delimiter and its body cannot match it."""
+    inner = group_inner[2:] if group_inner.startswith("?:") else group_inner
+    if not inner:
+        return False
+    if inner[0] == "\\" and len(inner) >= 2 and inner[1] in _PUNCT_SEPARATORS:
+        sep, rest = inner[1], inner[2:]
+    elif inner[0] in _UNESCAPED_SEPARATORS:
+        sep, rest = inner[0], inner[1:]
+    else:
+        return False
+    if not rest or rest[0] in "?*+{":
+        return False
+    i = 0
+    while i < len(rest):
+        ch = rest[i]
+        if ch == "\\":
+            if i + 1 >= len(rest):
+                return False
+            esc = rest[i + 1]
+            if esc in "WSD" or (esc == "w" and sep == "_") or esc == sep:
+                return False
+            i += 2
+            continue
+        if ch in "|(.":
+            return False
+        if ch == sep:
+            return False
+        if ch == "[":
+            i += 1
+            if i >= len(rest) or rest[i] == "^":
+                return False
+            prev_ch: str | None = None
+            while i < len(rest) and rest[i] != "]":
+                if rest[i] == "\\":
+                    if i + 1 >= len(rest):
+                        return False
+                    esc = rest[i + 1]
+                    if esc in "WSD" or (esc == "w" and sep == "_") or esc == sep:
+                        return False
+                    prev_ch = None if esc in "wsd" else esc
+                    i += 2
+                    continue
+                cur_ch = rest[i]
+                if cur_ch == "-" and prev_ch is not None and i + 1 < len(rest) and rest[i + 1] != "]":
+                    hi_idx = i + 1
+                    if rest[hi_idx] == "\\":
+                        if hi_idx + 1 >= len(rest):
+                            return False
+                        hi_esc = rest[hi_idx + 1]
+                        if hi_esc in "WSDwsd":
+                            return False
+                        hi_ch = hi_esc
+                        step = 2
+                    else:
+                        hi_ch = rest[hi_idx]
+                        step = 1
+                    if ord(prev_ch) <= ord(sep) <= ord(hi_ch):
+                        return False
+                    prev_ch = None
+                    i += 1 + step
+                    continue
+                if cur_ch == sep:
+                    return False
+                prev_ch = cur_ch
+                i += 1
+            if i >= len(rest):
+                return False
+            i += 1
+            continue
+        i += 1
+    return True
+
+
 def _nested_quantifier(body: str) -> bool:
-    groups: list = []          # per open group: does it already contain an unbounded quantifier?
+    groups: list[tuple[int, bool]] = []  # per open group: (start index, holds unbounded quantifier)
     in_class = False
     i = 0
     while i < len(body):
@@ -322,22 +400,25 @@ def _nested_quantifier(body: str) -> bool:
         elif char == "[":
             in_class = True
         elif char == "(":
-            groups.append(False)
+            groups.append((i, False))
         elif char == ")":
-            inner = groups.pop() if groups else False
+            open_pos, inner = groups.pop() if groups else (0, False)
             quantified = bool(_UNBOUNDED_QUANTIFIER.match(body, i + 1))
-            if inner and quantified:
+            anchored = inner and quantified and _is_separator_anchored(body[open_pos + 1:i])
+            if inner and quantified and not anchored:
                 return True
-            if groups and (inner or quantified):
-                groups[-1] = True
+            if groups and not anchored and (inner or quantified):
+                outer_pos, _ = groups[-1]
+                groups[-1] = (outer_pos, True)
         elif groups and _UNBOUNDED_QUANTIFIER.match(body, i):
-            groups[-1] = True
+            open_pos, _ = groups[-1]
+            groups[-1] = (open_pos, True)
         i += 1
     return False
 
 
 def _redos_literal_candidates(text: str) -> list:
-    return [(m.start("literal"), m["literal"], "") for m in _REGEX_LITERAL.finditer(text)
+    return [(m.start("literal"), m["literal"], "regex-literal") for m in _REGEX_LITERAL.finditer(text)
             if _nested_quantifier(m["body"])]
 
 
@@ -473,6 +554,8 @@ class SurfaceExtractor(Extractor):
                     seen[expression] = ordinal + 1
                     evidence = occurrence(text, start, expression, rel, cls, ordinal, control=control)
                     evidence["offset"] = start
+                    if cls == "redos" and rhs == "regex-literal":
+                        evidence["source"] = "static regex literal with nested quantifier; verify whether untrusted input reaches it"
                     if start in jvm_sql:
                         row = jvm_sql[start]
                         evidence["dynamic_operands"] = row["dynamic"]

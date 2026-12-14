@@ -193,7 +193,11 @@ def write_compact(source_ledger: Path, out_path: Path, *, tool_version: str = ""
     payload = json.dumps(doc, indent=2) + "\n"
     fd, tmp_name = tempfile.mkstemp(prefix=".websec-baseline-", dir=str(out_path.parent))
     try:
+        if hasattr(os, "fchmod"):
+            target_mode = stat.S_IMODE(out_path.lstat().st_mode) if out_path.exists() else 0o644
+            os.fchmod(fd, target_mode)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            fd = None
             handle.write(payload)
         os.replace(tmp_name, out_path)
     except BaseException:
@@ -202,6 +206,12 @@ def write_compact(source_ledger: Path, out_path: Path, *, tool_version: str = ""
         except OSError:
             pass
         raise
+    finally:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
     return doc
 
 

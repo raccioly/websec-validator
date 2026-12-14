@@ -43,7 +43,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 _HOSTS = {"registry.npmjs.org", "pypi.org"}
 CONNECT_TIMEOUT = 8
@@ -131,7 +131,7 @@ def probe(ecosystem: str, name: str, *, opener=None) -> dict:
     request = Request(url, method="HEAD",
                       headers={"User-Agent": "websec-validator/registry",
                                "Accept-Encoding": "identity"})
-    client = opener or build_opener(ProxyHandler({}), _Redirect())
+    client = opener or build_opener(_Redirect())
     deadline = time.monotonic() + ABSOLUTE_DEADLINE
     for attempt in (0, 1):
         remaining = deadline - time.monotonic()

@@ -331,14 +331,14 @@ class DependenciesExtractor(Extractor):
             if mf.name.startswith("requirements") and mf.suffix == ".txt":
                 for raw in ctx.text(mf).splitlines():
                     line = raw.split("#", 1)[0].strip()
-                    if not line or line.startswith(("-", "git+", "http")):
-                        continue
+                    if not line or line.startswith(("-", "git+", "http")) or "@" in line:
+                        continue                       # flags, direct VCS/URL refs (PEP 508 name @ url), or hashes
                     m = _PIP_LINE.match(line)
                     if m:
                         declarations.append({"ecosystem": "pip", "name": m.group(1),
                                              "spec": (m.group(2) or "").strip() or "*", "file": rel})
-                    if "==" in line or "@" in line:
-                        continue                       # pinned (== or @ url/hash)
+                    if "==" in line:
+                        continue                       # pinned (==)
                     if m and re.search(r"[<>~*!]|^[A-Za-z0-9._-]+$", (m.group(2) or "").strip() or m.group(1)):
                         unpinned.append({"file": rel, "name": m.group(1), "spec": (m.group(2) or "").strip() or "*",
                                          "reason": "unpinned pip requirement (no == pin)"})

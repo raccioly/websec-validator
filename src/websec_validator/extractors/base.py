@@ -344,7 +344,7 @@ _TEST_FILE = re.compile(
     # tree, NOT just under a tests/ dir. Without this, root-level `test_curl.py` doing requests.get()
     # false-fires SSRF as if it were a production handler (real-repo FP: a real repo).
     r"|(?:^|/)test_[^/]*\.py$|(?:^|/)[^/]*_test\.py$|(?:^|/)conftest\.py$"
-    r"|(?:^|/)[\w.-]*\.?(?:vite|vitest|jest|playwright|next|nuxt|tailwind|postcss|eslint|prettier|webpack|rollup|babel|metro|astro|svelte|remix|tsup|drizzle|prisma|karma|cypress|storybook)[\w.-]*\.config\.[cm]?[jt]sx?$"
+    r"|(?:^|/)(?!(?:auth|db|database|security|app|server|api|env|jwt|oauth|cors|session|redis|stripe|supabase|firebase|sentry|middleware|mail|smtp|storage|queue|cache)(?:[.-][\w-]+)?\.config\.)[\w.-]+\.config\.[cm]?[jt]sx?$"
     r"|(?:^|/)(?:playwright|vitest|jest|cypress)\.[\w.]*$", re.I)
 # build / ops / CLI scripts run by an operator or CI, not reachable from an inbound HTTP request.
 # Broadened from real-repo FPs (a real app research/, a real repo live/, a real repo) — a doc/data
