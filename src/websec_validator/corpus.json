@@ -37,7 +37,7 @@
         "is_real": false,
         "review_status": "reviewed",
         "reviewed_on": "2026-09-22",
-        "note": "get_all_books returns a public catalogue listing. Not a documented VAmPI vulnerability; the BOLA demo is on GET /books/v1/{book_title}, which IS guarded and correctly not reported.",
+        "note": "get_all_books returns a public catalog listing. Not a documented VAmPI vulnerability; the BOLA demo is on GET /books/v1/{book_title}, which IS guarded and correctly not reported.",
         "evidence": "read at pinned revision f16052dce83f"
       }
     ],

@@ -346,7 +346,7 @@ class IntegrationsExtractor(Extractor):
                                      "attack_class": "entitlement-revocation-bypass", "file": rel,
                                      "detail": f"{rel} grants access on a truthy license/subscription result "
                                                "(success/valid/activated) but never inspects REVOCATION state "
-                                               "(refunded / chargebacked / disputed / cancelled / expired / a "
+                                               "(refunded / chargebacked / disputed / canceled / expired / a "
                                                "status compared to active). Most providers still report the "
                                                "license as valid after a refund or chargeback, so buy → use → "
                                                "refund/chargeback → keep access works indefinitely. Inspect the "

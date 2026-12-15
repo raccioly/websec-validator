@@ -1,7 +1,7 @@
 """PostToolUse agent-loop hook: block the loop on the edit that caused the finding.
 
 The properties that matter: it must block only on real findings, it must NEVER block because it is
-itself broken, it must not honour an env escape hatch the agent can set, and it must cost nothing
+itself broken, it must not honor an env escape hatch the agent can set, and it must cost nothing
 on edits no detector reads.
 """
 import os
@@ -112,7 +112,7 @@ class AgentHookTests(unittest.TestCase):
             self.assertEqual(agenthook.run(_event(self.repo, stray), env={}), 0)
 
     def test_no_env_escape_hatch_the_agent_could_set(self):
-        """The git guardrail honours WEBSEC_SKIP_HOOK; this must not — the agent can set env vars."""
+        """The git guardrail honors WEBSEC_SKIP_HOOK; this must not — the agent can set env vars."""
         self.assertEqual(agenthook.run(_event(self.repo, self._vuln()),
                                        env={"WEBSEC_SKIP_HOOK": "1"}), 2)
         self.assertNotIn("WEBSEC_SKIP_HOOK",

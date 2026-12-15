@@ -1,8 +1,8 @@
-"""The gate verdict and honoured bypasses must exist as EVIDENCE, not only as an exit code.
+"""The gate verdict and honored bypasses must exist as EVIDENCE, not only as an exit code.
 
 Before this, `--fail-on` was evaluated after the artifacts were written and after the run was
 published, so nothing in the run directory said which gate ran, at what threshold, or whether it
-passed. And an honoured WEBSEC_SKIP_HOOK exited before any Python ran — no run directory, no
+passed. And an honored WEBSEC_SKIP_HOOK exited before any Python ran — no run directory, no
 hook.log, no stderr line. A gate that can be skipped without trace cannot evidence that it ran.
 """
 import os

@@ -5,9 +5,9 @@ the API and never checks out or executes PR code; the scripts come from the defa
 
 * Jules PRs follow `jules_policy.triage`: noise, duplicates (same routine target or same identifying
   file set), work declined in the last 60 days, and a review-queue cap of five are closed; the rest
-  are labelled with what the merge gate would say.
+  are labeled with what the merge gate would say.
 * Dependabot PRs keep the older rule: a duplicate of an open dependabot PR by changed-file set is
-  closed; the rest are labelled with the merge gate's verdict.
+  closed; the rest are labeled with the merge gate's verdict.
 
 Comments never mention the agent by handle. With Jules' Reactive Mode on, a mention is an
 instruction, and a closed PR is not one to act on.
@@ -131,7 +131,7 @@ def triage_dependabot(pr, files):
     verdict, reason = triage.verdict(pr["user"]["login"], pr["title"], files)
     if verdict == "hold":
         label(PR_NUMBER, "needs-human", "B60205", "Bot PR held for human review by the merge gate")
-        print(f"labelled needs-human: {reason}")
+        print(f"labeled needs-human: {reason}")
     else:
         print(f"eligible for auto-merge once CI is green: {reason}")
 

@@ -201,7 +201,7 @@ fixtures are scored separately (`websec calibrate --synthetic`) and never merged
 runtime actually uses: the shipped corpus table plus your local overlay, merged. The export is a
 [claimspec](https://github.com/raccioly/testguard/tree/main/spec) v1 `calibration` document, the
 Guard-family interchange format. Nothing is lost in translation. The caveat, limitation, evidence
-status, `minN` floor, per-confidence backoff tier and labelled uncalibrated prior all travel with
+status, `minN` floor, per-confidence backoff tier and labeled uncalibrated prior all travel with
 the numbers (`measures: finding-real`, `bucketBy: attackClass|confidence`). Each cell carries raw
 `n` and `positives`. A consumer can recompute `p` and the Wilson interval. It can merge two tables
 by summing counts, the only merge the spec allows. `source.kind` says where the labels came from:

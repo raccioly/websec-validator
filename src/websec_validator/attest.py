@@ -15,7 +15,7 @@ WHAT THIS IS NOT, and the reasoning, because the temptation to overclaim here is
     FAQ 1258: "no single product can provide PCI DSS compliance". A tool that badges itself makes
     exactly the claim the standard forbids.
   * It does not claim the gate could not be bypassed. It demonstrably can: a client-side hook is a
-    developer convenience, not a control. websec records honoured WEBSEC_SKIP_HOOK bypasses, and
+    developer convenience, not a control. websec records honored WEBSEC_SKIP_HOOK bypasses, and
     that record is not exhaustive — `git push --no-verify`, an uninstalled hook and a deleted hook
     are invisible.
   * It does not evidence approver independence. That is a property of a two-party approval
@@ -87,7 +87,7 @@ _CONTROLS = [
 
     ("EU DORA (ICT change management)", "Art. 17(1)(f)-(g) — emergency changes documented and subsequently approved",
      "Commission Delegated Regulation (EU) 2024/1774, Art. 17(1)(f)-(g)",
-     ["honoured WEBSEC_SKIP_HOOK bypasses are recorded to $GIT_DIR/websec-guardrail/bypass.jsonl with hook, HEAD and timestamp"],
+     ["honored WEBSEC_SKIP_HOOK bypasses are recorded to $GIT_DIR/websec-guardrail/bypass.jsonl with hook, HEAD and timestamp"],
      ["the bypass record is NOT exhaustive: `git push --no-verify`, an uninstalled hook and a "
       "deleted hook are invisible to websec. An empty bypass log is not evidence that no bypass occurred",
       "subsequent approval of an emergency change is not recorded"]),
@@ -118,7 +118,7 @@ _CONTROLS = [
       "choosing manual review, and its objective is a process that cannot be bypassed — websec's "
       "local gate demonstrably can be"]),
 
-    ("PCI DSS v4.0.1", "6.3.1 — vulnerabilities identified from industry-recognised sources and risk-ranked",
+    ("PCI DSS v4.0.1", "6.3.1 — vulnerabilities identified from industry-recognized sources and risk-ranked",
      "PCI DSS v4.0.1 Req. 6.3.1. Its applicability note states this is 'not achieved by, and is in "
      "addition to, performing vulnerability scans'.",
      ["EPSS and CISA KEV enrichment with recorded feed provenance and freshness",
@@ -231,7 +231,7 @@ def to_in_toto(attestation: dict) -> dict:
 
     Deliberately unsigned. websec is not a builder in a trusted build service, so a websec-signed
     provenance would be a self-signed statement from the same process that could lie — tier-3
-    assurance with extra JSON. Emitting the unsigned shape lets an organisation sign it with THEIR
+    assurance with extra JSON. Emitting the unsigned shape lets an organization sign it with THEIR
     key and THEIR identity (cosign, actions/attest-build-provenance), which is what makes it
     verifiable: it becomes evidence precisely because websec did not vouch for itself.
 

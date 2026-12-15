@@ -47,7 +47,7 @@ Optional, to exercise the scanner integrations locally: `brew install noir trivy
 
 ## PR checklist
 
-- [ ] `python3 -m unittest discover -s tests` passes (CI runs 3.11/3.12/3.13)
+- [ ] `python3 -m unittest discover -s tests` passes (CI runs 3.11/3.12/3.13/3.14)
 - [ ] New behavior has positive **and** negative test fixtures
 - [ ] `CHANGELOG.md` gets an entry under `[Unreleased]`
 - [ ] No new runtime dependency, no network access in the core pass

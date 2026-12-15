@@ -2,7 +2,7 @@
 
 No object constructors, tags, anchors, aliases, merge keys or document composition.
 Unsupported syntax fails the whole document; the general OpenAPI informational parser
-keeps its separately labelled partial mode. No target module is imported or executed.
+keeps its separately labeled partial mode. No target module is imported or executed.
 """
 from __future__ import annotations
 

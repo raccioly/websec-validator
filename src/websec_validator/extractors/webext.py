@@ -16,7 +16,7 @@ Plus the two other recurring extension footguns:
                              `onMessageExternal` listener with no sender validation (any page/extension
                              can invoke privileged handlers).
 
-Deterministic, regex + JSON-parse only. Detect-by-behaviour, never by app name.
+Deterministic, regex + JSON-parse only. Detect-by-behavior, never by app name.
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ BROAD_HOST = re.compile(r"<all_urls>|\*://\*/\*|https?://\*/\*")
 # Three things keep this from becoming a false negative:
 #   * only `const`/`let`/`var <name> = sender.<id|origin|url>` and `{ id, origin, url }` destructuring
 #     count — anything else in the prologue (a call, an await, an assignment to something else)
-#     abandons the rewrite and leaves the original, stricter behaviour,
+#     abandons the rewrite and leaves the original, stricter behavior,
 #   * an alias that is REBOUND anywhere in the body disqualifies the whole handler, because the value
 #     checked would not be the value used,
 #   * the prologue must be inert: no call, no await, no increment.
@@ -298,7 +298,7 @@ class WebExtExtractor(Extractor):
             "client_entitlement_gates": sorted(set(gate_files)),
             "findings": findings,
             "note": ("WebExtension client-trust surface: a storage-read entitlement gate is a UI hint (enforce paid "
-                     "features server-side); minimise host permissions, world:MAIN content scripts, and unvalidated "
+                     "features server-side); minimize host permissions, world:MAIN content scripts, and unvalidated "
                      "external message handlers." if manifests else
                      "No WebExtension manifest detected — extension client-trust class N/A."),
         }

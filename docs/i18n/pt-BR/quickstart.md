@@ -1,8 +1,8 @@
 # Início rápido
 
-> **Translation notice:** English is authoritative. Translated from websec-validator v0.21.1 — if this page and the [English original](../../quickstart.md) disagree, follow the English one.
+> **Translation notice:** English is authoritative. Translated from websec-validator v0.28.0 — if this page and the [English original](../../quickstart.md) disagree, follow the English one.
 >
-> **Aviso de tradução:** a versão em inglês é a oficial. Traduzido do websec-validator v0.21.1 — se esta página e o [original em inglês](../../quickstart.md) divergirem, siga o inglês.
+> **Aviso de tradução:** a versão em inglês é a oficial. Traduzido do websec-validator v0.28.0 — se esta página e o [original em inglês](../../quickstart.md) divergirem, siga o inglês.
 
 [English](../../quickstart.md) · **Português (Brasil)** · [Español](../es/quickstart.md) · [简体中文](../zh-CN/quickstart.md)
 

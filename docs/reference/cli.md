@@ -111,7 +111,7 @@ These are all the variables that the CLI, hooks, MCP server and update check rea
 
 | Variable | Read by | Meaning |
 |---|---|---|
-| `WEBSEC_ACTOR` | `run` | Fallback for `--actor`. Stored under `attribution.declared` and labelled self-asserted. |
+| `WEBSEC_ACTOR` | `run` | Fallback for `--actor`. Stored under `attribution.declared` and labeled self-asserted. |
 | `WEBSEC_AGENT_MODEL`, `WEBSEC_AGENT_HARNESS`, `WEBSEC_AGENT_SESSION` | `run` | Optional agent labels stored under `attribution.declared.agent`. Self-asserted, never verified. |
 | `WEBSEC_MCP_TOKEN` | `mcp --http` | Required bearer token. Must be non-empty visible ASCII (no spaces or control characters). Startup is refused without it. |
 | `WEBSEC_UPDATE_HOME` | `update-check`, `doctor`, MCP `websec_check_updates` | Directory for the release-metadata cache (`release.json`). Must be absolute; a path with a `.local` component is refused. Default: `~/.cache/websec-validator/`. |
@@ -122,11 +122,11 @@ These are all the variables that the CLI, hooks, MCP server and update check rea
 | `WEBSEC_HOOK_SCAN` | git hooks | Default on pre-push: a dependency scan (osv-scanner, else trivy) that blocks on vulnerable dependencies. `1` runs every static scanner (`--scan`), `deps` the dependency scan, `0` none. Default on post-commit: recon only. |
 | `WEBSEC_HOOK_SCANNERS` | git hooks | Comma-separated scanners to require. Needs scanning on (`WEBSEC_HOOK_SCAN` unset on pre-push, `deps` or `1`), otherwise the hook's execution is incomplete. |
 | `WEBSEC_SKIP_HOOK` | git hooks | `1` skips the git hook for one invocation. The bypass is appended to `$GIT_DIR/websec-guardrail/bypass.jsonl`. The agent hook ignores it on purpose. |
-| `WEBSEC_GATE_FAIL_ON` | agent hook | Threshold for the PostToolUse gate. Default `medium`; an unrecognised value falls back to `medium`. |
-| `WEBSEC_GATE_MIN_CONFIDENCE` | agent hook | Confidence floor for the PostToolUse gate. Default `low` (no filtering); an unrecognised value means no filtering. |
+| `WEBSEC_GATE_FAIL_ON` | agent hook | Threshold for the PostToolUse gate. Default `medium`; an unrecognized value falls back to `medium`. |
+| `WEBSEC_GATE_MIN_CONFIDENCE` | agent hook | Confidence floor for the PostToolUse gate. Default `low` (no filtering); an unrecognized value means no filtering. |
 | `WEBSEC_MAX_SOURCE_BYTES`, `WEBSEC_MAX_DATA_BYTES`, `WEBSEC_MAX_SQL_FILES` | `run`, `gate`, MCP | Read limits, the same as `--max-source-bytes`, `--max-data-bytes` and `--max-sql-files`. An invalid value falls back to the default (since 0.24.0). |
 | `CLAUDE_PROJECT_DIR` | agent hook | Used as the working directory when the hook event carries no `cwd`. |
-| `GITHUB_ACTIONS` + `GITHUB_*`, `GITLAB_CI` + `CI_*` / `GITLAB_USER_LOGIN` | `run` | When a recognised runner sets them, `attribution.ci` records repository, commit, run and actor fields and a `corroborate_at` link. Read only. |
+| `GITHUB_ACTIONS` + `GITHUB_*`, `GITLAB_CI` + `CI_*` / `GITLAB_USER_LOGIN` | `run` | When a recognized runner sets them, `attribution.ci` records repository, commit, run and actor fields and a `corroborate_at` link. Read only. |
 
 Also relevant:
 
@@ -169,8 +169,8 @@ websec run <target> [--scan] [--scanners A,B] [--sarif REPORT ...] [--out DIR]
 | `--max-data-bytes SIZE` | `512M` | Run-wide budget for dependency lockfiles and `.sql` files, which have their own budget and a 32 MiB per-file cap. Same as `WEBSEC_MAX_DATA_BYTES` (since 0.24.0). |
 | `--max-sql-files N` | `5000` | How many `**/*.sql` files the schema checks read. Above it, the run is partial (`glob_limit`). Same as `WEBSEC_MAX_SQL_FILES` (since 0.24.0). |
 | `--include-fixtures` | off | Treat test, example and fixture code as product code: fixture routes count as attack surface and fixture secrets keep full severity. By default they are split out and demoted to LOW. |
-| `--only PATH` | whole tree | Narrow **analysis** to these repo-relative files or directories (repeatable). A directory selects every analysable file below it, on whole path components: `--only src` selects `src/a.py`, never `src2/a.py`. A directory entry only selects files the walker already kept, so it never reaches into a skipped or excluded tree. The tree is still walked, so stack detection, ignore policy and fixture classification are unchanged. A requested path that selects nothing is listed as missed in `FACTS.json` → `analysis_scope.missed` and as a `scope_missed` coverage gap, not reported clean; when no entry selects anything, the report banner reads **REQUESTED SCOPE NOT ANALYZED**. Directory entries are accepted since 0.22.0. |
-| `--graph GRAPH.json` | `<target>/graphify-out/graph.json` if present | A graphify graph for blast-radius enrichment. See [configuration.md](configuration.md#graphify-graph-input) for failure behaviour. |
+| `--only PATH` | whole tree | Narrow **analysis** to these repo-relative files or directories (repeatable). A directory selects every analyzable file below it, on whole path components: `--only src` selects `src/a.py`, never `src2/a.py`. A directory entry only selects files the walker already kept, so it never reaches into a skipped or excluded tree. The tree is still walked, so stack detection, ignore policy and fixture classification are unchanged. A requested path that selects nothing is listed as missed in `FACTS.json` → `analysis_scope.missed` and as a `scope_missed` coverage gap, not reported clean; when no entry selects anything, the report banner reads **REQUESTED SCOPE NOT ANALYZED**. Directory entries are accepted since 0.22.0. |
+| `--graph GRAPH.json` | `<target>/graphify-out/graph.json` if present | A graphify graph for blast-radius enrichment. See [configuration.md](configuration.md#graphify-graph-input) for failure behavior. |
 | `--baseline PATH` | none | A prior `findings-ledger.json` or compact `websec.baseline.json`. Findings are classified new, unchanged, changed, reopened or no-longer-observed; only new, changed and reopened findings count toward `--fail-on`. When written under a different ruleset version or digest, `run` reports the mismatch and lists new findings from added rules/classes. A malformed, missing or oversized (over 16 MiB) baseline makes the run incomplete. |
 | `--diff REF` | none | Scope to what changed versus `REF` (three-dot `REF...HEAD`, committed work only). Tags findings `in-changed-file`, writes hunk ranges to `diff-scope.json`, and narrows `--fail-on` to changed files. Works with a subdirectory target: changed paths are made relative to the target, changes outside it are ignored, and `diff-scope.json` records the target's position in the repository as `repo_prefix`. If the ref cannot be resolved the run continues **unscoped** and is marked incomplete. |
 
@@ -198,7 +198,7 @@ websec run <target> [--scan] [--scanners A,B] [--sarif REPORT ...] [--out DIR]
 
 | Option | Default | Description |
 |---|---|---|
-| `--actor WHO` | `$WEBSEC_ACTOR` | Who initiated the run. Stored under `attribution.declared` and labelled as not verified. |
+| `--actor WHO` | `$WEBSEC_ACTOR` | Who initiated the run. Stored under `attribution.declared` and labeled as not verified. |
 | `--application-id ID` | target path | Stable application identity recorded in `verification_context`, used by `repair-verify`. |
 | `--build-id ID` | analyzed input digest | Reviewed build identity recorded in `verification_context`. |
 
@@ -431,7 +431,7 @@ websec gate [target] [--only PATH ...] [--fail-on {critical,high,medium,low}]
 |---|---|---|
 | `--only PATH` | working-tree changes | Analyze these files or directories instead of the changed set (repeatable). A finding in a file under a requested directory is in scope. |
 | `--fail-on SEV` | `medium` | Block at or above this severity. The default is medium because command injection and SSRF in agent-written code are often rated MEDIUM. |
-| `--min-confidence LEVEL` | `low` | Ignore findings below this calibrated confidence. `low` means no filtering. A finding with an unrecognised confidence is never filtered out. |
+| `--min-confidence LEVEL` | `low` | Ignore findings below this calibrated confidence. `low` means no filtering. A finding with an unrecognized confidence is never filtered out. |
 | `--exclude PATH` | none | Exclude a path or glob (repeatable), with the same matching as `run`. |
 | `--fail-on-missed` | off | Exit 1 when a requested path was never analyzed (unsupported language, excluded or absent). Off by default in the loop; turn it on at merge time. |
 | `--format` | `text` | `text` is what a harness feeds back to the model; `json` for tooling. |
@@ -627,7 +627,7 @@ websec attest [--run DIR] [--out DIR] [--repo DIR] [--format {text,json,in-toto}
 |---|---|---|
 | `--run DIR` | see below | The run directory to project. |
 | `--out DIR` | `./websec-out` | Output root to search when `--run` is not given. |
-| `--repo DIR` | `.` | Repository whose `$GIT_DIR/websec-guardrail/bypass.jsonl` supplies honoured `WEBSEC_SKIP_HOOK` bypass records. |
+| `--repo DIR` | `.` | Repository whose `$GIT_DIR/websec-guardrail/bypass.jsonl` supplies honored `WEBSEC_SKIP_HOOK` bypass records. |
 | `--format` | `text` | `text`, `json`, or `in-toto` (an **unsigned** in-toto Statement for you to sign with your own key; a websec-signed one would attest only that websec ran). |
 
 Without `--run`, `attest` projects `<out>/latest` — the newest **completed** run. It never picks a

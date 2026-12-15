@@ -19,7 +19,7 @@ broken gets uninstalled within the hour, and then there is no check at all. This
 trade and it is stated in the docs rather than hidden: a PASS from this hook means "nothing blocking
 was found", never "this code was verified".
 
-NO BYPASS ENV. Unlike the git guardrail, this hook deliberately does NOT honour WEBSEC_SKIP_HOOK.
+NO BYPASS ENV. Unlike the git guardrail, this hook deliberately does NOT honor WEBSEC_SKIP_HOOK.
 The agent can set an environment variable in a Bash call, so an env-var escape hatch here would be
 an escape hatch the agent can operate on its own.
 
@@ -58,8 +58,8 @@ DEFAULT_FAIL_ON = "medium"
 def effective_fail_on(env=None) -> str:
     """The threshold the hook actually enforces: WEBSEC_GATE_FAIL_ON, else medium.
 
-    An unrecognised value falls back to medium (as gate.verdict always did); returning the
-    normalised value lets the install message and the gate output name the threshold in force
+    An unrecognized value falls back to medium (as gate.verdict always did); returning the
+    normalized value lets the install message and the gate output name the threshold in force
     instead of echoing a value that was ignored."""
     env = os.environ if env is None else env
     value = str(env.get("WEBSEC_GATE_FAIL_ON") or DEFAULT_FAIL_ON).lower()

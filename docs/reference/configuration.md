@@ -11,7 +11,7 @@ configuration, and the few environment variables listed under
 
 | Surface | Where | Read by | Bad input means |
 |---|---|---|---|
-| [`.websec-ignore`](#websec-ignore) | `<target>/.websec-ignore` | `run`, `gate`, agent hook, `emit-context`, `dynamic`, MCP | Unreadable file: run incomplete. Bad lines: visible, never silently honoured. |
+| [`.websec-ignore`](#websec-ignore) | `<target>/.websec-ignore` | `run`, `gate`, agent hook, `emit-context`, `dynamic`, MCP | Unreadable file: run incomplete. Bad lines: visible, never silently honored. |
 | [`.websec.json`](#websecjson) | `<target>/.websec.json` | `run`, `gate`, MCP | Missing file or block: the rule is silent and `coverage.json` says so. Invalid block: reported, the rule does not run. |
 | [`dynamic-config.json`](#dynamic-configjson) | any path, via `dynamic --config` | `dynamic` | Missing or malformed file: exit 2. Failed login or controls: result `inconclusive`. |
 | [Graphify graph](#graphify-graph-input) | `<target>/graphify-out/graph.json` or `run --graph` | `run`, MCP | Implicit: visible, non-blocking gap. Explicit: run incomplete. |
@@ -63,7 +63,7 @@ of two kinds:
     `tests/` hides `tests/x.py` and `a/tests/x.py`, never `contests/x.py`.
   - Globs use `fnmatch` over component-aligned sub-paths, so `*` can still cross `/`:
     `services/api/*.js` matches `services/api/src/routes.js:13`.
-- A **bare word** (anything else, such as `vendor` or `ssrf`) keeps the legacy behaviour: it matches
+- A **bare word** (anything else, such as `vendor` or `ssrf`) keeps the legacy behavior: it matches
   as a substring of the finding's category, location or title.
 
 **Legacy matching in this release.** Before 0.22.0, websec matched every pattern as a substring of
@@ -132,7 +132,7 @@ you can move that pattern to `--exclude` when the file is generated or duplicate
 MCP tools `websec_findings` and `websec_briefing`. The MCP `websec_sarif` tool builds the raw
 ledger **without** it (see [mcp.md](mcp.md#tools)).
 
-**Failure behaviour.** Syntax problems never fail a run. A bad acknowledgement does not
+**Failure behavior.** Syntax problems never fail a run. A bad acknowledgement does not
 acknowledge, and the finding carries the reason. websec records an unreadable or out-of-scope file
 as a `review_policy` execution gap, so a gated run exits 3.
 
@@ -210,7 +210,7 @@ denied (`401`, `403` or `404`). The attacker's read returns the victim's marker 
 these is not true, websec reports `blocked`, a `candidate`, or `inconclusive`. It never reports a
 confirmed leak.
 
-**Failure behaviour.** A missing file, malformed JSON, or a config without `target` or `roles` exits
+**Failure behavior.** A missing file, malformed JSON, or a config without `target` or `roles` exits
 `2` with an error before websec reserves any run directory. A failed login, two identities in the
 same tenant, or a missing tenant id produces an `inconclusive` result. The reason is in
 `dynamic-findings.json`.
@@ -237,7 +237,7 @@ and `relation`). Only these dependency relations count: `calls`, `indirect_call`
 The graph has its own read cap of 64 MiB (`graph_enrich.MAX_GRAPH_BYTES`). This cap is separate
 from the 2,000,000-byte per-source-file cap. The graph does not use the source byte budget.
 
-**Failure behaviour.**
+**Failure behavior.**
 
 | Case | Result |
 |---|---|
@@ -269,7 +269,7 @@ native suppressions as metadata, and failures stay active. Acknowledge them loca
 | Expanded evidence per report | 8 MiB |
 | Expanded evidence across all imports | 32 MiB |
 
-**Failure behaviour.** A missing, malformed or over-limit report adds an execution gap, and so does
+**Failure behavior.** A missing, malformed or over-limit report adds an execution gap, and so does
 a producer run that did not report completion. The run is then incomplete. Every import also adds a
 non-execution `sarif_freshness` gap, because a SARIF file does not prove which source revision it
 describes. websec writes the details to `sarif-imports.json`.
@@ -283,11 +283,12 @@ websec run ./my-app --sarif ./codeql.sarif --sarif ./other.sarif --require-compl
 `run --baseline LEDGER.json` compares findings with a prior run.
 
 **Format.** Use a `findings-ledger.json` from an earlier run (websec reads its `findings` and
-`acknowledged` lists), or a JSON list of finding records. The file must be a regular file of at most
+`acknowledged` lists), a compact `websec.baseline.json` written by `websec baseline write` (since
+0.27.0; a ruleset mismatch is reported), or a JSON list of finding records. The file must be a regular file of at most
 16 MiB. Identities use versioned semantic fingerprints. websec keeps legacy V1 fingerprints as
 migration aliases.
 
-**Failure behaviour.** A missing, unreadable, oversized or malformed baseline adds an execution gap,
+**Failure behavior.** A missing, unreadable, oversized or malformed baseline adds an execution gap,
 and the run is incomplete. If a finding is absent from the current run, that means only "no longer
 observed". It never means "fixed".
 

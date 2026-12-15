@@ -11,7 +11,7 @@ baseline. Every one of those is a contract something else already depends on: a 
 holds per-site fingerprints, `websec feedback` addresses one site, and GitHub Code Scanning wants
 one SARIF result per location so it can annotate the right line. Collapsing findings[] would have
 broken all four to improve a Markdown table. So clusters are a SIBLING view — `clusters[]` next to
-`findings[]` — and the numbers they summarise stay exactly where they were.
+`findings[]` — and the numbers they summarize stay exactly where they were.
 
 Two grouping dimensions, because the two complaints have different shapes:
 

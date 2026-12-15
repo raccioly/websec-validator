@@ -78,7 +78,7 @@ def working_tree_paths(repo: Path) -> dict:
         return {"paths": [], "source": "not-a-git-repository", "scope_determined": False,
                 "note": "no VCS to derive changed files from; pass paths explicitly with --only"}
     # Porcelain paths are ALWAYS relative to the repository root (status.relativePaths is ignored
-    # in porcelain mode), while the gate analyses relative to the TARGET. Gating a subdirectory
+    # in porcelain mode), while the gate analyzes relative to the TARGET. Gating a subdirectory
     # (`websec gate svc`) therefore asked for `svc/src/app.py` under `svc/`, matched nothing, and
     # passed an uncommitted vulnerability as "missed". Translate through the target's prefix.
     prefix = _git(repo, "rev-parse", "--show-prefix")
@@ -95,7 +95,7 @@ def working_tree_paths(repo: Path) -> dict:
     if raw is None:
         # `git status` failed (timeout, index.lock contention, non-zero exit). An empty
         # path list here is NOT an empty working tree, and reporting source="working-tree"
-        # would make the two indistinguishable — the gate would then pass having analysed
+        # would make the two indistinguishable — the gate would then pass having analyzed
         # nothing. The rev-parse check above already draws this distinction; so does this.
         return {"paths": [], "source": "working-tree-unavailable", "scope_determined": False,
                 "note": "`git status` did not complete, so the changed-file set is unknown; "
@@ -133,7 +133,7 @@ def working_tree_paths(repo: Path) -> dict:
 
 
 # Scope sources under which the changed-file set is UNKNOWN. An empty path list from one of these
-# is not "nothing changed": the gate never learned what to analyse, which is the INCOMPLETE class
+# is not "nothing changed": the gate never learned what to analyze, which is the INCOMPLETE class
 # (exit 3), not a pass. `not-a-git-repository` used to fall through to the "no changed files" pass
 # and exit 0 having checked nothing.
 UNDETERMINED_SOURCES = frozenset({"working-tree-unavailable", "not-a-git-repository"})
@@ -249,7 +249,7 @@ def verdict(ledger: dict, facts: dict, threshold: str, *, scope_source: str = "e
 
     CONFIDENCE. Severity and calibrated confidence are separate axes, and the gate does NOT apply a
     confidence floor by default. Repo-wide, MEDIUM/LOW is the largest bucket (38 of 97 on this
-    project) — but a gate only ever analyses the one to three files just edited, so the per-edit
+    project) — but a gate only ever analyzes the one to three files just edited, so the per-edit
     volume is small. In the loop a false block costs one agent turn and is immediately recoverable,
     while a miss ships a vulnerability; at merge time that trade runs the other way. Confidence is
     reported on every finding so a model or a human can judge, and `--min-confidence` is there for
@@ -263,7 +263,7 @@ def verdict(ledger: dict, facts: dict, threshold: str, *, scope_source: str = "e
         if sev not in SEV_ORDER or SEV_ORDER.index(sev) < floor:
             return False
         conf = str(f.get("confidence", "LOW")).lower()
-        # An UNKNOWN or unrecognised confidence must never be treated as below the floor: silently
+        # An UNKNOWN or unrecognized confidence must never be treated as below the floor: silently
         # dropping a finding because its confidence could not be graded is the wrong direction.
         return conf not in CONF_ORDER or CONF_ORDER.index(conf) >= conf_floor
 
@@ -353,7 +353,7 @@ def render_text(result: dict) -> str:
                   (result.get("outside_scope_count", 0), "outside the changed files"))
                  if c]
         tail = f"; not gating: {', '.join(aside)}" if aside else ""
-        # A pass over zero analysed files is the reading that must never look clean. The verdict
+        # A pass over zero analyzed files is the reading that must never look clean. The verdict
         # itself is unchanged (see `verdict`'s contract and test_gate_command); only the sentence
         # the model reads is, because a bare "pass (0 file(s) analyzed)" is indistinguishable from
         # a genuine all-clear.

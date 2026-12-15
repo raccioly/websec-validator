@@ -2,7 +2,7 @@
 
 <!-- docguard:version 0.9.1 -->
 <!-- docguard:status approved -->
-<!-- docguard:last-reviewed 2026-10-01 -->
+<!-- docguard:last-reviewed 2026-12-15 -->
 <!-- docguard:owner @raccioly -->
 
 > This project follows **Canonical-Driven Development (CDD)**.  
@@ -16,7 +16,7 @@
 attack surface, de-duplicates the static scanners it finds, stages a tailored probe library, and emits
 an `AGENT-BRIEFING.md` — **code in, artifacts out; no LLM, no server, no running app** for the core
 pass. Pure-Python, **stdlib only, zero runtime dependencies**; it shells out to external scanners
-(Trivy/Gitleaks/Semgrep/Checkov; Prowler is detected but not executed) and OWASP Noir when present. The package lives in
+(Trivy, Gitleaks, Semgrep/OpenGrep, Checkov, Bandit, gosec, Brakeman, OSV-Scanner; TruffleHog only with `--verify-secrets`; Prowler is detected but not executed) and OWASP Noir when present. The package lives in
 `src/websec_validator/`; the architecture is in [`docs-canonical/ARCHITECTURE.md`](docs-canonical/ARCHITECTURE.md).
 
 ## Project Documentation (CDD)
@@ -29,7 +29,7 @@ pass. Pure-Python, **stdlib only, zero runtime dependencies**; it shells out to 
 - **Long-form methodology** (the why behind every check): `docs/METHODOLOGY.md`
 - **Proof protocol**: `corpus/PROOF-PROTOCOL.md`
 - **Drift tracking**: `DRIFT-LOG.md` · **Change tracking**: `CHANGELOG.md`
-- **Spec Kit constitution**: `.specify/memory/constitution.md`
+- **Specs**: `specs/` (Spec Kit layout; this repo has no `.specify/` directory or separate constitution file)
 
 ## Build & Dev Commands
 
@@ -66,7 +66,7 @@ docguard retire --plan         # read-only inventory of docs eligible to leave a
 
 | File | Purpose |
 |---|---|
-| `.docguard.json` | Validator configuration. **All validators are pinned explicitly** — DocGuard's validators are opt-out, so new releases widen the gate on their own: the 0.33.1 → 0.40.5 upgrade historically moved this repo from 182 to 203 checks with no config change. This repo therefore does not inherit defaults. That 182 → 203 pair is a historical record of that upgrade, not a current count — do not cite a live check count here, it moves every release. |
+| `.docguard.json` | Validator configuration. **All validators are pinned explicitly** (re-checked against the DocGuard 0.53.0 config schema; pin any validator a later release adds) — DocGuard's validators are opt-out, so new releases widen the gate on their own: the 0.33.1 → 0.40.5 upgrade historically moved this repo from 182 to 203 checks with no config change. This repo therefore does not inherit defaults. That 182 → 203 pair is a historical record of that upgrade, not a current count — do not cite a live check count here, it moves every release. |
 | `.docguardignore` | Paths excluded from documentation scanning. |
 | `.docguard-specs.json` | Spec lifecycle registry: immutable spec IDs, reviewed approval/delivery state, and observed artifact digests. Refresh observed fields with `docguard specs --write`; never hand-edit the `observed` block. |
 | `.docguard-evidence.json` | Declared-evidence manifest binding exact statements in `docs/security-review/validation.md` to JSON pointers in the committed `public-proof-*.json` artifacts. A doc number that drifts from its artifact is caught deterministically. |
@@ -120,7 +120,7 @@ and hash manifest with the source. Selected fact tests and matching hashes do no
 **Scheduled agents.** The plan-first and approval rules above are for interactive sessions with a
 maintainer present. A scheduled agent (Jules) has nobody to ask, so `.jules/RULES.md` replaces them:
 one preflight-assigned target per run, at most one pull request (the pull request *is* the approval
-request), and never a question — decide pessimistically or stop and summarise.
+request), and never a question — decide pessimistically or stop and summarize.
 
 ## Automated agents (Jules, Dependabot, and any other bot opening PRs)
 

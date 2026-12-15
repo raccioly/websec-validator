@@ -100,7 +100,7 @@ _BLIND_SPOTS: dict = {
     "llm-prompt-injection": "needs adversarial content routed through the model's context.",
     "llm-insecure-output": "requires observing model output reaching an executable sink.",
     "pii-exposure": "a scanner may see the field but cannot know it's regulated personal data.",
-    "entitlement-revocation-bypass": "licence/seat logic is stateful business logic.",
+    "entitlement-revocation-bypass": "license/seat logic is stateful business logic.",
     "timing-unsafe-compare": "a timing side-channel needs statistical measurement, not a crawl.",
     "weak-password-hash": "the hash algorithm is invisible from outside.",
 }

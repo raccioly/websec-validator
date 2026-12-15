@@ -42,7 +42,7 @@ class ExtensionSetInvariantTests(unittest.TestCase):
     def test_unanalyzed_set_is_disjoint_from_code_ext(self):
         overlap = CODE_EXT & UNANALYZED_SOURCE_EXT
         self.assertEqual(overlap, set(),
-                         f"a suffix cannot be both analysable and unanalysable: {sorted(overlap)}")
+                         f"a suffix cannot be both analyzable and unanalysable: {sorted(overlap)}")
 
     def test_source_ext_is_a_strict_superset_covering_many_languages(self):
         """The original defect was this difference collapsing to a single extension."""
@@ -159,7 +159,7 @@ class UnanalyzedSourceCoverageTests(_Repo):
         self.write("lib/worker.ex", VULNERABLE_ELIXIR)
         cov = self.coverage_for()
         self.assertEqual(cov["files"]["scanned"], 1)
-        self.assertFalse(cov["files"]["no_analyzable_source"], "python WAS analysed")
+        self.assertFalse(cov["files"]["no_analyzable_source"], "python WAS analyzed")
         self.assertEqual(cov["files"]["unanalyzed_languages"], {"elixir": 1})
         self.assertIn("language_without_analyzer", {g["kind"] for g in cov["gaps"]})
 

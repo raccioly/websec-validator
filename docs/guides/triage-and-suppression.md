@@ -204,13 +204,13 @@ and the location itself with `:line[:col]` and a leading `./` removed.
 - A trailing `/` matches directories only. A matched directory hides everything beneath it.
 - Globs use `fnmatch` on component-aligned sub-paths, so `*` can still cross `/`.
 
-Any other line is a **bare word**, which keeps the old behaviour: a substring of the finding's
+Any other line is a **bare word**, which keeps the old behavior: a substring of the finding's
 category, location or title.
 
 The table shows what the new rule matches. Where the new rule is narrower than the old rule, this
 release still suppresses the difference, with a warning (see below).
 
-| Pattern | Behaviour |
+| Pattern | Behavior |
 |---|---|
 | `services/api/` | everything under that directory, at any depth |
 | `services/api/**` | same, as a glob |
@@ -300,7 +300,8 @@ jq -r '.findings[] | "\(.fingerprint)  \(.severity)  \(.location)  \(.title)"' \
 
 ## Baselines
 
-`--baseline <prior findings-ledger.json>` compares the current run with an earlier ledger and labels
+`--baseline <prior findings-ledger.json or websec.baseline.json>` compares the current run with an
+earlier ledger, or with the compact baseline that `websec baseline write` makes from one, and labels
 each finding:
 
 | State | Meaning | Counts toward `--fail-on`? |

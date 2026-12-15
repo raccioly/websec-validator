@@ -131,7 +131,7 @@ def render_md(prompts: list) -> str:
 #
 # The rule for `agent-fixable` is deliberately narrow and has TWO conditions, both necessary:
 #   1. the remediation is a local code/config change with no out-of-band step, AND
-#   2. `_VERIFY` names a MECHANICAL check — something that either passes or fails without judgement.
+#   2. `_VERIFY` names a MECHANICAL check — something that either passes or fails without judgment.
 # Condition (2) is the load-bearing one. If a fix cannot be mechanically demonstrated, an agent
 # cannot know it worked, so a human must look regardless of how local the edit was.
 #
@@ -157,7 +157,7 @@ _AGENT_FIXABLE: dict = {
 # Why a class needs a human, stated per class rather than as one generic sentence: an agent reading
 # "human-required" with no reason learns nothing about what to ask the human FOR.
 _HUMAN_REASONS: dict = {
-    # Authorization and identity: the correct behaviour is a policy decision that is not in the code.
+    # Authorization and identity: the correct behavior is a policy decision that is not in the code.
     "missing-auth": "who may call this endpoint is a policy decision, not a code defect",
     "bola": "object ownership rules live in the product's access model, not in the handler",
     "claim-authz": "which claim authorizes what is a policy decision",
@@ -191,7 +191,7 @@ _HUMAN_REASONS: dict = {
     "deprecated-dependency": "replacing an unmaintained package needs compatibility testing",
     "lockfile-drift": "resolving the drift may change what ships; confirm the intended versions",
     "malicious-install-script": "a compromised package needs incident handling, not a code edit",
-    # Taint judgement: whether the input is attacker-controlled cannot be settled from the sink alone.
+    # Taint judgment: whether the input is attacker-controlled cannot be settled from the sink alone.
     "sqli": "confirm the value is attacker-controlled and reachable before changing the query",
     "nosql-injection": "confirm the operator can be influenced by request data",
     "xss": "confirm the value is attacker-controlled and rendered as markup",
@@ -204,8 +204,8 @@ _HUMAN_REASONS: dict = {
     "proxy-escape": "confirm the upstream prefix can be escaped from a reachable route",
     "open-redirect": "material only when it feeds a token flow; confirm the context",
     "error-disclosure": "confirm the response reaches an untrusted caller",
-    "pii-exposure": "which fields are personal data is a legal and product judgement",
-    # Design changes: correct, but they alter behaviour beyond the finding.
+    "pii-exposure": "which fields are personal data is a legal and product judgment",
+    # Design changes: correct, but they alter behavior beyond the finding.
     "mass-assignment": "the allowed field set is a product decision",
     "unrestricted-upload": "the accepted type and storage policy are product decisions",
     "weak-password-hash": "changing the algorithm needs a rehash-on-login migration",
@@ -224,7 +224,7 @@ _HUMAN_REASONS: dict = {
     "agent-mcp-unpinned-server": "pinning a server changes what tooling the operator runs",
     "agent-config-baseurl-override": "an endpoint override may be intentional; confirm with the owner",
     "agent-config-hidden-unicode": "hidden characters need human inspection before removal",
-    # Remaining taint/judgement and inventory classes. These would default to human-required
+    # Remaining taint/judgment and inventory classes. These would default to human-required
     # anyway; naming the reason is what makes the disposition useful rather than merely safe.
     "ssti": "confirm the template expression is attacker-controlled",
     "xxe": "confirm external entities are reachable from untrusted XML",
@@ -233,7 +233,7 @@ _HUMAN_REASONS: dict = {
     "abusable-action-endpoint": "whether the action may be triggered this way is a product decision",
     "client-exposure": "whether the value is intended to be public is a product decision",
     "client-tamper-vector": "the client-side trust assumption must be confirmed with its owner",
-    "tamperable-display": "whether the displayed value is security-relevant is a product judgement",
+    "tamperable-display": "whether the displayed value is security-relevant is a product judgment",
     "extension-message-trust": "the extension's message trust boundary is a design decision",
     "weak-fingerprint": "changing an identity scheme affects existing records; confirm the contract",
     "redundant-secret-fetch": "confirm the caching change cannot widen the secret's exposure",

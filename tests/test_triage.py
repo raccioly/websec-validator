@@ -104,7 +104,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(catalog["default"]["disposition"], "human-required")
 
     def test_catalog_shows_the_verification_that_justifies_each_agent_fixable_class(self):
-        """Published so a reader can ARGUE with it, not just observe the behaviour."""
+        """Published so a reader can ARGUE with it, not just observe the behavior."""
         for key, row in fixprompt.disposition_catalog()["agent_fixable"].items():
             with self.subTest(attack_class=key):
                 self.assertEqual(row["verify"], fixprompt._VERIFY[key])

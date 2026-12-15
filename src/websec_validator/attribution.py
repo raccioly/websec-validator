@@ -125,7 +125,7 @@ def _vcs(target) -> dict:
 
 
 def _ci(env: dict) -> dict:
-    """Tier 1: only present when a recognised runner injected it."""
+    """Tier 1: only present when a recognized runner injected it."""
     if env.get("GITHUB_ACTIONS") == "true":
         provider, mapping = "github-actions", _GITHUB_ENV
     elif env.get("GITLAB_CI") == "true":
@@ -148,7 +148,7 @@ def _ci(env: dict) -> dict:
 
 
 def _declared(env: dict, actor: str | None) -> dict:
-    """Tier 3: recorded, labelled, and never promoted."""
+    """Tier 3: recorded, labeled, and never promoted."""
     out: dict = {}
     operator = _clean(actor or env.get("WEBSEC_ACTOR", ""))
     if operator:

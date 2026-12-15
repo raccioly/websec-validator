@@ -2,7 +2,7 @@
 
 <!-- docguard:version 0.9.0 -->
 <!-- docguard:status approved -->
-<!-- docguard:last-reviewed 2026-10-01 -->
+<!-- docguard:last-reviewed 2026-12-15 -->
 <!-- docguard:owner @raccioly -->
 <!-- docguard:quality negation-load off — this tool is defined by what it deliberately omits (no LLM, no server, no running app, no runtime deps); the negations describe real architectural properties, not phrasing defects. -->
 
@@ -87,7 +87,7 @@ extractors over it. Each answers one question a pentester asks first. The output
 | 15 | **integrations** | Third-party integrations + webhooks; are webhooks signed, outbound-action endpoints guarded, secrets fetched once? | An unverified webhook is a forgeable write path. Also flags **abusable outbound-action endpoints** (#5 — an email/SMS/push handler with no auth-guard or only IP-only rate-limiting → spam / bill amplification / harassment) and **redundant secret-fetches** (#6 — the same secret-manager key pulled more than once per path, widening the exposure window). Both LOW/architectural — auth may live in middleware, so "verify these controls." |
 | 16 | **transport_security** | Are the browser-hardening headers (CSP, HSTS, **CORS, SRI**) present and complete — across *all* responses, not just `/api`? | The enabling condition for the man-in-the-browser class: with no strict CSP an injected / supply-chain script can run and rewrite any on-screen value. Framework-agnostic baseline (React/Vue/Svelte/htmx/server-rendered): flags a missing/weak CSP (no nonce, `unsafe-inline`/`unsafe-eval`), inline event handlers that force `unsafe-inline`, and **partial HSTS** (set on `/api` but not the HTML document). Also flags **CORS misconfiguration** (an `Allow-Origin` that reflects the request `Origin` or `*` *together with* `Allow-Credentials: true` → any site reads authed responses), an **external script with no Subresource-Integrity** (CDN-compromise → arbitrary JS in your origin), and a **monorepo Next.js header gap** (no `headers()` security block in `packages/*/next.config.*`). Also runs a **framework-agnostic clickjacking baseline** (a web surface with neither `X-Frame-Options` nor a CSP `frame-ancestors` directive is framable — UI-redress) and a **CSRF baseline** (a cookie/session-authenticated app with HTTP routes but no anti-CSRF token library/middleware and no `SameSite` cookie — state-changing routes may be forgeable cross-site; a Bearer-token-only API is exempt, derived from the auth extractor to stay low-FP). LOW/architectural — a static scan can't see the edge/CDN layer, so verify against the live response headers. |
 | 17 | **authz_dataflow** | Does the auth guard trust the *right thing*? | authz **correctness**, not just presence (row 4 answers "is there a guard?"; this answers "does it trust a forgeable input?"). Flags an access decision keyed on an **unsigned client cookie** (`twin-access-level` with no signature check — httpOnly stops JS reads, not the user's own curl), an authz check that compares a **user-influenceable JWT body claim** (office/role/group/tenant) instead of a server-resolved record, and a **transaction-local RLS context** (`set_config('app.*', …, true)` emitted outside a transaction, so the principal resets before the query and RLS runs with an empty context — defense-in-depth theater). |
-| 18 | **llm_security** | Is the LLM / agent surface safe? (OWASP **LLM Top 10**) | The whole-class gap for AI apps. Detects **indirect prompt injection** (untrusted RAG/tool/web content concatenated into a prompt with no sanitizer/fence, esp. "render this URL verbatim"), **insecure output handling** (model text parsed into `JSON.parse`/a tool-call dispatch → injected text becomes tool execution), **excessive agency** (a state-changing agent tool with no human-confirmation gate), **unbounded generation** (an LLM call with no `maxTokens`/timeout → cost/latency DoS, worst unauthenticated), and **guardrail fail-open** (a moderation scan that returns allow on error/timeout). Gated on a real LLM SDK call in the file + server-only, so it points at the agentic runtime, not scripts. |
+| 18 | **llm_security** | Is the LLM / agent surface safe? (OWASP **LLM Top 10**, 2025 numbering) | The whole-class gap for AI apps. Detects **indirect prompt injection** (untrusted RAG/tool/web content concatenated into a prompt with no sanitizer/fence, esp. "render this URL verbatim"), **insecure output handling** (model text parsed into `JSON.parse`/a tool-call dispatch → injected text becomes tool execution), **excessive agency** (a state-changing agent tool with no human-confirmation gate), **unbounded generation** (an LLM call with no `maxTokens`/timeout → cost/latency DoS, worst unauthenticated), and **guardrail fail-open** (a moderation scan that returns allow on error/timeout). Gated on a real LLM SDK call in the file + server-only, so it points at the agentic runtime, not scripts. |
 | 19 | **crypto_usage** | Are crypto primitives used correctly? | Beyond "is there a leaked secret" — *how* crypto is used. Flags a **weak password hash** (a fast/unsalted SHA-256/MD5 verifying a credential instead of argon2/scrypt/bcrypt), a **`jwtVerify` with no `algorithms` allowlist** (latent alg-confusion the day the key turns asymmetric), a **predictable principal** (a tenant/user id derived as a public hash of an identity field — anyone who knows the email recomputes the id), and a **non-constant-time secret compare** (`===`/`!==` on a request-supplied token instead of `timingSafeEqual`). |
 | 20 | **webext** | Is the browser-extension client-trust boundary sound? | For MV2/MV3 extensions: **excessive host permissions** (`<all_urls>` / `*://*/*` → read/modify every site), **untrusted message channels** (a `runtime.onMessage` / window `message` handler with no `sender.id`/`event.origin` check, or `postMessage` to `'*'`), and **client-side entitlement** gates (a tier/plan read from `chrome.storage.local`/`localStorage` treated as an enforcement boundary). |
 | 21 | **agent_config** | Is the repo's OWN agent/MCP wiring poisoned? (OWASP **Agentic Top 10**) | Reads the agent-steering config (`.claude/settings.json`, `.mcp.json`, cursor/copilot rules, `CLAUDE.md`/`AGENTS.md`) as **untrusted data, never executed**. Flags **invisible/bidi Unicode** in a rules file (Rules-File-Backdoor), a pre-consent hook with a **fetch-and-execute command shape** (CVE-2025-59536 class), **blanket MCP auto-approval**, a **non-vendor `*_BASE_URL` override** (key-exfil), and **unpinned/remote MCP servers**. Reads a fixed bounded allow-list off the root; tool-description *poisoning* (prose-grammar) is deferred to keep the FP bar. |
@@ -124,7 +124,7 @@ extractors over it. Each answers one question a pentester asks first. The output
 
 **Design note — the authz heuristic is a *hint*, not a verdict.** File-level guard detection
 over-flags on apps that split routing from controllers (common in Express). That is intentional.
-Recon produces *leads* with honest confidence. The dynamic phase (Layer 5) turns a lead into a
+Recon produces *leads* with honest confidence. The dynamic phase ([Layer 4](#layer-4--the-dynamic-phase-optional-live-gated)) turns a lead into a
 confirmed finding. [Calibration](#layer-3b--calibrated-confidence-cje) measures exactly this: how
 often a recon lead is actually real.
 
@@ -135,7 +135,6 @@ often a recon lead is actually real.
 When scanners are present on your machine, the tool runs these best-of-breed open-source scanners and
 **de-duplicates their findings across tools** into one severity-ranked set (`findings.json`, with
 `--scan`):
-`--scan`):
 
 | Scanner | Catches |
 |---|---|
@@ -143,6 +142,9 @@ When scanners are present on your machine, the tool runs these best-of-breed ope
 | **Trivy** | vulnerable dependencies (CVEs), with fixed-version info |
 | **Semgrep / OpenGrep** | code-level SAST patterns |
 | **Checkov** | infrastructure-as-code misconfig |
+| **Bandit / gosec / Brakeman** | language SAST for Python, Go and Ruby |
+| **OSV-Scanner** | vulnerable dependencies from the OSV database; the pre-push gate prefers it over Trivy |
+| **TruffleHog** | live secret verification, only with `--verify-secrets`, because verification sends each candidate secret to its provider |
 | **Prowler** | cloud-account posture — detected and reported by `doctor`; websec has no invocation for it, so `--scan` does not execute it |
 
 It **never hard-fails if a tool is absent**. It reports what is missing, with install hints, and
@@ -264,10 +266,10 @@ Each finding now carries an additive `triage` block:
 
 - **The rule has two necessary conditions.** A class is `agent-fixable` only when the remediation is
   a local code/config change **and** the fix prompt names a **mechanical** verification. A mechanical
-  verification passes or fails without judgement (`curl -I` shows the header, a `none`-algorithm token is
+  verification passes or fails without judgment (`curl -I` shows the header, a `none`-algorithm token is
   rejected, a unit test pins the constant-time comparison). The second condition matters most. If
   a fix cannot be demonstrated, an agent cannot know it worked, so a human must look however local
-  the edit was. Today that is 9 classes out of 73.
+  the edit was. Today that is 9 classes out of 85.
 - **Everything else, including unknown classes, is `human-required`,** with a reason stated per
   class, not one generic sentence. An agent that reads "human-required" with no reason learns
   nothing about what to ask the human for. The asymmetry is deliberate. Wrongly calling something
@@ -423,16 +425,16 @@ opinion:
 | Fail-open signature/secret verification | CWE-636 / CWE-325 | V1.1 | API2 |
 | CSWSH (AppSync API_KEY default auth) | CWE-1385 / CWE-346 | V13.2 | API2 |
 | Error / stack-trace disclosure | CWE-209 / CWE-200 | V7.4.1 | API8 |
-| Weak / inconsistent password policy + **reuse** | CWE-521 / CWE-263 | V2.1 | API2 |
+| Weak / inconsistent password policy + **reuse** | CWE-521 | V2.1 | API2 |
 | Tamperable display (man-in-the-browser) | CWE-451 / CWE-829 | V14.4 | API8 |
 | Unrestricted file upload | CWE-434 | V12.2 | API8 |
 | MIME-sniffing → stored XSS (serve side) | CWE-430 / CWE-79 | V14.4.3 | API8 |
 | Unmasked PII at the output boundary | CWE-359 / CWE-200 | V8.3 | API3 |
 | Prompt injection (LLM, incl. indirect) | CWE-1427 / CWE-77 | V5.1 | LLM01 |
-| Insecure LLM output handling | CWE-94 / CWE-79 | V5.2 | LLM02 |
-| Excessive agency (agent tools) | CWE-862 / CWE-250 | V1.1 | LLM06 / LLM08 |
+| Insecure LLM output handling | CWE-94 / CWE-79 | V5.2 | LLM05 |
+| Excessive agency (agent tools) | CWE-862 / CWE-250 | V1.1 | LLM06 |
 | Unbounded LLM consumption | CWE-770 | V11.1.4 | LLM10 / API4 |
-| Guardrail fail-open | CWE-693 / CWE-755 | V1.1 | LLM01 / LLM02 |
+| Guardrail fail-open | CWE-693 / CWE-755 | V1.1 | LLM01 / LLM05 |
 | Weak password hashing | CWE-916 / CWE-759 | V2.4.1 | API2 |
 | JWT verify without `algorithms` | CWE-347 | V3.5.2 | API2 |
 | Predictable security principal | CWE-330 / CWE-340 | V6.3.1 | API1 |
@@ -464,8 +466,9 @@ map into a full ASVS index lookup.)
   a test enforces that. It states what is *not* evidenced as plainly as what is. For example, it
   cannot attest that nobody bypassed the gate (a client-side hook is bypassable by construction), and
   it cannot evidence approver independence. An evidence inventory is not a compliance determination.
-- **`websec feedback`** records an operator verdict that a detector is wrong (`false-positive` or
-  `severity-wrong`) against a finding's fingerprint. It prints a prefilled issue link and sends
+- **`websec feedback`** records an operator verdict that a detector is wrong: `false-positive` or
+  `severity-wrong` against a finding's fingerprint, or `false-negative` against an attack class
+  (`--attack-class`) for something it missed. It prints a prefilled issue link and sends
   nothing. Records are metadata-only by default. A finding can point at a secret, so the record
   withholds titles, routes, paths and evidence prose unless you pass `--include-snippet` explicitly.
   It never suppresses. `.websec-ignore` remains the way to silence a finding locally.

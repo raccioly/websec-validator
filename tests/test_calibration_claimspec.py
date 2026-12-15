@@ -123,7 +123,7 @@ class ClaimspecWriterTests(unittest.TestCase):
                             self.assertTrue(cell['ci'][0] <= cell['p'] <= cell['ci'][1])
 
     def test_runtime_table_exports_the_reviewed_corpus_measurements(self):
-        """The corpus was relabelled on 2026-09-22, so the runtime table carries real cells."""
+        """The corpus was relabeled on 2026-09-22, so the runtime table carries real cells."""
         doc = calibration.to_claimspec(calibration.load(), computed_at=STAMP)
         self.assertEqual(doc['source']['evidenceStatus'], 'verified')
         self.assertEqual(doc['source']['kind'], 'human-label')

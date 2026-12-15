@@ -121,7 +121,7 @@ class RenderingTests(unittest.TestCase):
 
     def test_importing_code_outside_the_installed_distribution_is_reported(self):
         # A source tree ahead of the installed copy on sys.path: the version describes
-        # the install, the behaviour comes from the tree.
+        # the install, the behavior comes from the tree.
         with patch.object(provenance, "describe",
                           return_value={"version": "1", "source": "index", "detail": "d",
                                         "location": "/opt/site-packages", "trusted_index": True,

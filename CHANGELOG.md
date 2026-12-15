@@ -7,9 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Migration: only if a script calls `websec init --claimspec`. It now exits `2` and writes nothing; keep acknowledgements in `.websec-ignore`. Nothing else changes.
+
 ### Removed
 
 - **BREAKING: `websec init --claimspec` (claimspec `ignore` export).** TestGuard 0.19.0 removed the `fingerprint` kind from the claimspec v1 `ignore` schema, and the spec now says that an ignore entry never excuses a known finding. Every document websec wrote has been rejected since then. The claimspec `baseline` kind has no reason or expiry, so nothing can hold a reviewed acknowledgement without loss. The flag now exits `2` with an explanation. `findings.to_claimspec_ignore()` and its round-trip tests are removed. Acknowledgements stay in `.websec-ignore`. The claimspec `calibration` export (`websec calibrate --claimspec`) is unchanged.
+
+### Changed
+
+- **American English in user-facing text.** Help text, finding details, remediation text and the docs now use American spelling (`analyzed`, `behavior`, `defense`, `canceled` …). Finding identity is unchanged: fingerprints exclude titles and details, and baseline states do not compare text. One quoted regulation (EU DORA, "finalised") and the MCP `notifications/cancelled` method name keep their original spelling.
+- **Python 3.14 is listed in the package classifiers.** CI and the Docker image already ran on it.
+- **DocGuard 0.53.0.** `.docguard.json` uses config schema 0.6 and pins the nine validators that newer DocGuard releases added, so the repository again inherits no defaults.
+
+### Fixed
+
+- **Docs that no longer matched the code.** The MCP HTTP server has no default root: without `--allow-root` it refuses to start. `WEBSEC_HOOK_SCAN` defaults to a dependency scan on pre-push. There are 12 named profiles (not 9), 85 attack classes (not 73) and 23 probe scripts. Scanner lists now name all 11 registry entries. `--baseline` accepts the compact `websec.baseline.json` everywhere it is documented. The 0.14.0 migration page warns that its exit codes predate 0.17.0. The upgrade guide lists 0.23.0 to 0.28.0, and the translations are updated to match.
+- **CI test floor on pull requests.** A `Test-Removal:` trailer was read only from the commit under test, which on a pull request is GitHub's merge commit, so a declared removal could never pass. The check now reads the pull request's own commits.
 
 ## [0.27.1] — 2026-12-15
 

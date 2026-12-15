@@ -5,8 +5,10 @@ releases changed a contract that you may depend on. It is for anyone who maintai
 an agent integration that uses websec. At the end, you have upgraded the CLI, refreshed what it
 installed into your repositories, and checked the migration notes that apply to you.
 
-The per-release record is [CHANGELOG.md](../CHANGELOG.md). Each release entry starts with a
-`Migration:` line (or section) that says whether you must do anything.
+The per-release record is [CHANGELOG.md](../CHANGELOG.md). A release that asks you to do something
+has a `Migration:` line (or section). The table in
+[Migration guides and notable changes](#migration-guides-and-notable-changes) lists the releases
+that changed behavior you may depend on.
 
 ## Check whether a newer release exists
 
@@ -106,7 +108,7 @@ install one.
 - The project is in the **0.x** series. A **minor** bump (0.20 to 0.21) means new features or an
   incompatible contract change. A **patch** bump (0.21.0 to 0.21.1) is for fixes and performance.
 - Patch releases can still change behavior that you can observe. For example, 0.15.2 made two commands that
-  had wrongly exited `0` exit `2`. Always read the `Migration:` line.
+  had wrongly exited `0` exit `2`. Always read the `Migration:` line when there is one.
 - Machine-readable artifacts carry their own version. `FACTS.json`, `findings-ledger.json` and
   `findings.envelope.json` use `schema_version: "2.0"` (since 0.14.0). SARIF output is 2.1.0. Check
   `schema_version` explicitly in anything that parses these files. JSON Schemas ship in the package
@@ -161,10 +163,17 @@ esac
 | 0.15.2 | An unknown subcommand that is not an existing path now exits `2` with a suggestion instead of being scanned as a path. | [CHANGELOG](../CHANGELOG.md) |
 | 0.17.0 | **Breaking:** exit codes split (`2` = usage error, `3` = incomplete). `websec init` and `websec doctor` version checks added. | [Above](#the-0170-exit-code-change), [CHANGELOG](../CHANGELOG.md) |
 | 0.17.1 | No behavior change. Corrected `--help` text that still described the old exit codes. | [CHANGELOG](../CHANGELOG.md) |
-| 0.18.0 | Opt-in `--require-analyzed` (exit `3` when no source could be analyzed). `run` no longer version-probes scanners unless `--scan` is given. Measured `P(real)` from a relabelled corpus. | [CHANGELOG](../CHANGELOG.md) |
+| 0.18.0 | Opt-in `--require-analyzed` (exit `3` when no source could be analyzed). `run` no longer version-probes scanners unless `--scan` is given. Measured `P(real)` from a relabeled corpus. | [CHANGELOG](../CHANGELOG.md) |
 | 0.19.1 | Husky users: re-run `websec hooks install` (and `--pre-push`) to move the guardrail into the durable `.husky/<hook>` script. | [CHANGELOG](../CHANGELOG.md) |
 | 0.21.0 | Changed findings from bounded source analysis; budget overruns now persist as incomplete execution. Consent and exit contracts unchanged. | [MIGRATING-0.21.0.md](MIGRATING-0.21.0.md) |
 | 0.22.0 | Exit codes follow the contract everywhere (usage errors `2`; `dynamic` gates only dynamic evidence; `attest` never picks a partial run). Subdirectory `--diff`/`gate` now gate what changed. websec now scans `security/`. `.websec-ignore` path patterns match on path components, with warnings for lines that relied on substring matching. | [MIGRATING-0.22.0.md](MIGRATING-0.22.0.md) |
+| 0.23.0 | The pre-push hook now scans dependencies by default: a known-vulnerable dependency at or above `WEBSEC_HOOK_FAIL_ON` (default `high`) blocks the push. `WEBSEC_HOOK_SCAN=0` turns it off. Hard-coded credential rules report at least HIGH. | [CHANGELOG](../CHANGELOG.md) |
+| 0.24.0 | Lockfiles and `.sql` files get their own read budget, so large repositories complete more often. Java SQL concatenation of a request parameter is HIGH. Angular, Vue and Svelte code gets no server-only rules. | [CHANGELOG](../CHANGELOG.md) |
+| 0.25.0 | Mule, DataWeave, Salesforce and Visualforce files are classified by suffix, path or content. AMPscript/SSJS in `.html` counts as a language with no analyzer, so `--require-analyzed` fails when it is the only source. | [CHANGELOG](../CHANGELOG.md) |
+| 0.26.0 | New detection classes (gateway path trust, tenant header trust, fail-open auth and others) can add findings to an existing gate. | [CHANGELOG](../CHANGELOG.md) |
+| 0.27.0 | `websec baseline write` creates a compact, committable `websec.baseline.json`; `--baseline` accepts it or a full ledger. The GitHub Action gains `diff`, `sbom` and `sarif-import` inputs and a step summary. | [CHANGELOG](../CHANGELOG.md) |
+| 0.27.1 | Fixes only. Semgrep 1.186+ runs with `--config auto` again. | [CHANGELOG](../CHANGELOG.md) |
+| 0.28.0 | **Breaking:** `websec init --claimspec` (the claimspec `ignore` export) is removed and exits `2`. claimspec v1 no longer has an `ignore` kind for finding suppressions, so every exported file was invalid. Keep acknowledgements in `.websec-ignore`. `websec calibrate --claimspec` is unchanged. | [CHANGELOG](../CHANGELOG.md) |
 
 > [!NOTE]
 > The "Interpret exit codes" section of [MIGRATING-0.14.0.md](MIGRATING-0.14.0.md) describes the

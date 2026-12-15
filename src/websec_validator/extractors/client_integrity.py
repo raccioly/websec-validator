@@ -49,7 +49,7 @@ SINK_MONEY = re.compile(
 SINK_CREDENTIAL = re.compile(
     r"\b(?:totp|2fa|mfa|authenticator)[_-]?(?:seed|secret|key)\b|\botpauth://"
     r"|\b(?:recovery|seed|mnemonic)[_-]?phrase\b|\bmnemonic\b|\bprivate[_-]?key\b|\brecovery[_-]?code\b"
-    r"|\b(?:api|license|licence|access)[_-]?key\b|\bclient[_-]?secret\b", re.I)
+    r"|\b(?:api|license|license|access)[_-]?key\b|\bclient[_-]?secret\b", re.I)
 SINK_CONFIG = re.compile(
     r"\bwebhook[_-]?url\b|\bcallback[_-]?url\b|\bdns[_-]?record\b|\bnameserver\b|\bcname[_-]?record\b"
     r"|\binvoice[\s\S]{0,18}(?:account|iban|instructions|number)\b", re.I)

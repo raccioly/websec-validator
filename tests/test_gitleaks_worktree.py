@@ -119,7 +119,7 @@ class GitleaksDualModeNormalizationTests(unittest.TestCase):
         self.assertNotIn("HISTORY-ONLY", res["findings"][0]["title"])
 
     def test_history_only_annotation_still_fires_for_git_mode(self):
-        """Guard the behaviour the fix must NOT regress."""
+        """Guard the behavior the fix must NOT regress."""
         res = self.normalize([("gitleaks", [_hit(file="deleted.env")])])   # file absent on disk
         self.assertTrue(res["findings"][0].get("history_only"))
         self.assertIn("HISTORY-ONLY", res["findings"][0]["title"])

@@ -2,7 +2,7 @@
 
 <!-- docguard:version 0.9.0 -->
 <!-- docguard:status approved -->
-<!-- docguard:last-reviewed 2026-10-01 -->
+<!-- docguard:last-reviewed 2026-12-15 -->
 <!-- docguard:owner @raccioly -->
 <!-- docguard:quality negation-load off — this tool is defined by what it deliberately omits (no LLM, no server, no running app, no runtime deps, no database); the negations describe real architectural properties, not phrasing defects. -->
 
@@ -36,10 +36,10 @@ scanner runs, a calibrated findings ledger, staged probes, and the briefing/repo
 
 | Component | Responsibility | Location | Tests |
 |-----------|---------------|----------|-------|
-| CLI entry point | Arg parsing for `run`, `doctor`, `dynamic`, `mcp`, `gate`, `attest`, `capabilities`, `feedback`, `demo`, `explain`, `intel`, `research`, `repair-verify`, `update-check`, `install`, `hooks`, `init`, `emit-context` and advanced `recon` / `proof` / `calibrate` | `src/websec_validator/cli.py` | `tests/test_recon.py`, `tests/test_hardening.py`, `tests/test_workbench_cli.py` |
+| CLI entry point | Arg parsing for `run`, `doctor`, `dynamic`, `mcp`, `gate`, `attest`, `baseline`, `capabilities`, `feedback`, `demo`, `explain`, `intel`, `research`, `repair-verify`, `update-check`, `install`, `hooks`, `init`, `emit-context` and advanced `recon` / `proof` / `calibrate` | `src/websec_validator/cli.py` | `tests/test_recon.py`, `tests/test_hardening.py`, `tests/test_workbench_cli.py` |
 | Recon driver | Thin wrapper that runs the extractor registry over one repo walk | `src/websec_validator/recon.py` | `tests/test_recon.py` |
 | Extractors (22) | One focused question each → the merged `FACTS.json`; `extractors.REGISTRY` is the ordered authority (including policy consistency and offline dependencies) | `src/websec_validator/extractors/` | `tests/test_recon.py`, `tests/test_pentest_regressions.py`, `tests/test_entitlement_webext.py` |
-| Static scanners | Detect + (with `--scan`) shell out to Trivy/Gitleaks/Semgrep/Checkov (Prowler: detected only, no invocation) and de-duplicate across tools | `src/websec_validator/scanners.py` | `tests/test_recon.py` |
+| Static scanners | Detect + (with `--scan`) shell out to the 11 `scanners.REGISTRY` entries (Trivy, Gitleaks (history and working tree), Semgrep/OpenGrep, Checkov, Bandit, gosec, Brakeman and OSV-Scanner; TruffleHog only with `--verify-secrets`; Prowler detected only, no invocation) and de-duplicate across tools | `src/websec_validator/scanners.py` | `tests/test_recon.py` |
 | Findings ledger | Correlate recon + static + dynamic into one ranked, standards-cited, calibrated record set | `src/websec_validator/findings.py` | `tests/test_pentest_regressions.py` |
 | Analysis scope | Narrow what is READ AND MATCHED to named files while inventorying the eligible tree and reporting exclusions | `src/websec_validator/extractors/base.py` | `tests/test_analysis_scope.py`, `tests/test_gate_policy_and_scope.py` |
 | Agent-loop gate | Fast scoped pass/fail on the files just changed; applies `.websec-ignore` exactly as `run` does; gates requested-file and unattributed findings (confirmed outside-scope findings remain reported); requires completed source reads and execution; writes nothing, publishes nothing, never advances a baseline | `src/websec_validator/gate.py` | `tests/test_gate_command.py`, `tests/test_gate_policy_and_scope.py`, `tests/test_security_fix_boundaries.py` |
@@ -51,23 +51,23 @@ scanner runs, a calibrated findings ledger, staged probes, and the briefing/repo
 | Probe staging | Choose + stage the probe templates that match the extracted surface | `src/websec_validator/probes.py` | `tests/test_recon.py` |
 | Briefing / Report | Render `AGENT-BRIEFING.md` (marching orders) and `REPORT.md` (immutable run record) | `src/websec_validator/briefing.py`, `report.py` | `tests/test_recon.py` |
 | Machine formats | Render the ledger as **SARIF 2.1.0** (`results.sarif`, for GitHub Code Scanning) and a versioned JSON envelope; carries `schema_version` | `src/websec_validator/formats.py` | `tests/test_formats.py` |
-| Baseline / diff | Fingerprint V2 + V1 aliases; new/unchanged/changed/reopened/no-longer-observed lifecycle; gate new, changed, reopened findings | `src/websec_validator/baseline.py` | `tests/test_formats.py` |
+| Baseline / diff | Fingerprint V2 + V1 aliases; new/unchanged/changed/reopened/no-longer-observed lifecycle; gate new, changed, reopened findings; `websec baseline write` projects a ledger into a committable compact `websec.baseline.json` | `src/websec_validator/baseline.py` | `tests/test_formats.py` |
 | MCP server | Typed stdio tools and authenticated loopback-only HTTP; approved root identities, framing/body limits, bounded workers and absolute receive deadline | `src/websec_validator/mcp_server.py` | `tests/test_formats.py` |
-| Named profiles | Nine explicit check catalogs and manifest-based service boundaries; native analysis remains manual | `src/websec_validator/extractors/profiles.py` | `tests/test_profiles.py` |
+| Named profiles | Twelve explicit check catalogs and manifest-based service boundaries; native analysis remains manual | `src/websec_validator/extractors/profiles.py` | `tests/test_profiles.py` |
 | Intelligence | Explicit public-feed refresh, validated snapshots and offline known-CVE reassessment | `src/websec_validator/intel.py` | `tests/test_intel.py` |
 | Research | Data-only proposal evaluation against shipped detectors; human-review promotion | `src/websec_validator/research.py` | `tests/test_research.py` |
-| Demo | Runs the real recon + ledger path against a bundled sample in a temp directory and summarises the findings, so the output can be seen before adopting. The sample ships as `.txt` and carries no credential-shaped strings | `src/websec_validator/demo.py`, `templates/demo/` | `tests/test_demo.py` |
+| Demo | Runs the real recon + ledger path against a bundled sample in a temp directory and summarizes the findings, so the output can be seen before adopting. The sample ships as `.txt` and carries no credential-shaped strings | `src/websec_validator/demo.py`, `templates/demo/` | `tests/test_demo.py` |
 | Explain | Offline lookup for an attack class or CWE id: citations, what would confirm or refute it, the remediation pattern and whether a calibrated cell exists. Reads the shipped STANDARDS/REMEDIATION/calibration data, so there is no second source of truth | `src/websec_validator/explain.py` | `tests/test_explain.py` |
 | Provenance | Classifies how the running engine was installed — index, local file, editable, VCS or source tree — from PEP 610 `direct_url.json` and the metadata directory, with no network. `doctor` prints it because a version string alone does not identify the engine | `src/websec_validator/provenance.py` | `tests/test_provenance.py` |
 | Release advice | Offline metadata and consent-driven PyPI checks; no installer, target data, finding or gate mutation | `src/websec_validator/updates.py` | `tests/test_updates.py` |
 | Feedback | Operator verdict that a detector is wrong; metadata-only record appended to `websec-out/feedback.jsonl` plus a printed issue link. Offline: builds a URL, sends nothing. Distinct from `.websec-ignore`, which suppresses locally and is never written here | `src/websec_validator/feedback.py` | `tests/test_feedback.py` |
 | Coverage | Execution outcomes, read losses, scope limitations and actual analyzed-input/detector digests | `src/websec_validator/coverage.py` | `tests/test_coverage.py` |
 | Repair evidence | Build-bound remediation plans and offline validation of contained, hashed before/after test artifacts | `src/websec_validator/repairs.py` | `tests/test_lifecycle.py`, `tests/test_coverage.py` |
-| Output schemas | Published JSON Schemas for FACTS + ledger, versioned in lockstep with `formats.SCHEMA_VERSION` | `src/websec_validator/schemas/` | — |
+| Output schemas | Published JSON Schemas for FACTS, ledger, coverage and the compact baseline, versioned in lockstep with `formats.SCHEMA_VERSION` | `src/websec_validator/schemas/` | — |
 | Constitution | Derive Given/When/Then security invariants → `CONSTITUTION.md` | `src/websec_validator/constitution.py` | `tests/test_recon.py` |
 | Dynamic phase | Optional, gated live probing against a TEST instance (read-only BOLA, unauth reachability, localhost write-verb) | `src/websec_validator/dynamic.py` | `tests/test_hardening.py` |
 | Proof harness | Score recon coverage against the labeled vuln-app corpus (VAmPI/NodeGoat/DVGA) | `src/websec_validator/proof.py` | `tests/test_recon.py` |
-| Probe scripts (24, plus transport helpers) | Scaffolds staged into the target's `probes/` for the agent + human to review and run; mutating transports enforce localhost | `src/websec_validator/templates/probes/` | `tests/test_security_fix_boundaries.py` |
+| Probe scripts (23, plus the `_lib` transport helpers) | Scaffolds staged into the target's `probes/` for the agent + human to review and run; mutating transports enforce localhost | `src/websec_validator/templates/probes/` | `tests/test_security_fix_boundaries.py` |
 
 ### Feedback record redaction
 
@@ -118,7 +118,7 @@ Adding a dimension = drop a module in `extractors/` and append it to `REGISTRY` 
 | Runtime deps | **none** (stdlib only) | — | — |
 | Packaging | setuptools (`pyproject.toml`) | ≥68 | MIT |
 | Route engine | OWASP Noir (external, optional) | latest | shelled out, not imported |
-| Static scanners | Trivy, Gitleaks, Semgrep, Checkov (Prowler detected only) | — | shelled out when present |
+| Static scanners | Trivy, Gitleaks, Semgrep/OpenGrep, Checkov, Bandit, gosec, Brakeman, OSV-Scanner, TruffleHog (opt-in); Prowler detected only | — | shelled out when present |
 | Database | none | — | — |
 | Auth | core CLI has no accounts; HTTP MCP requires bearer token and approved roots | — | loopback-only optional transport |
 | Hosting | none — runs locally / in CI / in Docker | — | — |
@@ -137,6 +137,9 @@ completeness gating. None are Python imports — there are zero runtime package 
 | Trivy | dependency CVEs | scanner reported missing |
 | Semgrep / OpenGrep | code-level SAST (ships 2 bundled rules) | scanner reported missing |
 | Checkov | IaC misconfiguration | scanner reported missing |
+| Bandit / gosec / Brakeman | language SAST for Python, Go and Ruby | scanner reported missing |
+| OSV-Scanner | dependency CVEs (preferred by the pre-push dependency gate) | Trivy, else scanner reported missing |
+| TruffleHog | live secret verification, only with `--verify-secrets` (sends candidate secrets to their providers) | not run |
 | Prowler | cloud-account posture (detected only — never executed) | scanner reported missing |
 | Docker | core-only or selected-scanners-bundled run, checksum-bound archives and native architecture contracts; transitive builds remain variable | run natively with whatever is installed |
 

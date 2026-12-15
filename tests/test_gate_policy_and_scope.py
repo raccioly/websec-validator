@@ -5,7 +5,7 @@ error about `wrangler.jsonc` — a file the agent never touched, carrying a find
 acknowledged in `.websec-ignore`. Two independent defects produced it, and a third hid behind them:
 
   1. `gate` and the agent hook built the ledger with NO ignore policy, so reviewed `fingerprint:`
-     acknowledgements (and path/category suppressions) that `run` honours were ignored.
+     acknowledgements (and path/category suppressions) that `run` honors were ignored.
   2. Some extractors read config manifests directly whatever `--only` names, so a finding
      attributed to an unrequested file blocked a scoped check about a different file.
   3. `--only` was normalized with `.lstrip("./")`, which strips characters rather than a prefix:
@@ -320,7 +320,7 @@ class DotPathScopeTests(unittest.TestCase):
         self.assertEqual(ctx.scope_matched, [".github/scripts/app.py"])
 
     def test_parent_traversal_is_not_rewritten_into_a_root_file(self):
-        """lstrip turned `../app.py` into `app.py` and analysed a file nobody asked about."""
+        """lstrip turned `../app.py` into `app.py` and analyzed a file nobody asked about."""
         ctx = RepoContext(self.repo, only=["../app.py"])
         self.assertEqual(ctx.scope_matched, [])
         self.assertEqual(ctx.scope_missed, ["../app.py"])

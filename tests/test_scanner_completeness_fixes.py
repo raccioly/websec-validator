@@ -7,7 +7,7 @@ SKIP_DIR) files still marked the scanner `error`, so every gated run exited 3.
 
 Report shapes below are copied from real runs (Checkov 3.3.19, Semgrep 1.177.0), not invented. The
 invariant under test in both directions: a genuine scanner failure stays an execution error; only the
-over-statement is removed, and an in-scope file that was not (fully) analysed stays NAMED.
+over-statement is removed, and an in-scope file that was not (fully) analyzed stays NAMED.
 """
 import fnmatch
 import json

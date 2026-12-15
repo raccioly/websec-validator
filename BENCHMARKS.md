@@ -58,8 +58,9 @@ websec calibrate            # fits P(real) per (attack-class, confidence) bucket
 ```
 
 The command fits a binomial proportion + **Wilson 95% CI** per bucket against `corpus.json`'s `truth` blocks
-(historical n = 59 labels under the old unmatched-as-false policy). The table shows the legacy shipped calibration
-(`calibration.json`). We retain it for transparency. It is not a current remeasurement:
+(historical n = 59 labels under the old unmatched-as-false policy). The table shows a retired calibration table that
+once shipped as `calibration.json`. We retain it for transparency. The shipped file has since been replaced
+(reviewed 2026-09-22), so this is neither the current table nor a current remeasurement:
 
 | Bucket | Real / Total | P(real) | 95% CI |
 |--------|--------------|---------|--------|
@@ -86,7 +87,7 @@ precision. The report lists unknown findings separately and excludes them from b
 ## 3. Zero-dependency, deterministic
 
 - **Runtime dependencies: 0** (stdlib only). The tool shells out to scanners (Trivy, Gitleaks,
-  Semgrep, Checkov) when present and never imports them. `pip show websec-validator` lists no deps.
+  Semgrep, Checkov, Bandit, gosec, Brakeman, OSV-Scanner, TruffleHog) when present and never imports them. `pip show websec-validator` lists no deps.
 - **Reproducible scope:** compare analyzed-input and detector digests, selected profile/exclusions,
   scanner versions/rules, ignore policy, intelligence snapshots and calibration inputs. Timestamps,
   local tool availability and evidence overlays can change the output. The repo contents alone do not pin them.
@@ -189,7 +190,7 @@ corpus availability and skipped experiments. Comparisons remain unrun until some
 
 ## Named-check and Proposal Evaluation
 
-`websec capabilities` lists the nine named profiles and their manual/unknown limits. The packaged
+`websec capabilities` lists the twelve named profiles and their manual/unknown limits. The packaged
 `research/profile-cases.json` contains authored synthetic holdout controls. They differ from the
 development fixture strings. They are not an independent real-project measurement.
 
@@ -238,7 +239,7 @@ The suite must be nonempty. The detector revision must stay consistent. Eligibil
 activate a detector. Generate fresh examples when the shipped detector revision changes.
 
 
-## Final source integration — fourth phase
+## Final source integration — fourth phase (historical)
 
 The independently reviewed phase passed 1082 tests on Python 3.14.7 (21.492s) and Python 3.12.14
 (22.536s), 41 automation checks, and 15 isolated-wheel commands. Wheel SHA256:

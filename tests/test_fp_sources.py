@@ -1,4 +1,4 @@
-"""Three systematic false-positive sources found by labelling the corpus, and their controls.
+"""Three systematic false-positive sources found by labeling the corpus, and their controls.
 
 Measured on the pinned corpus (VAmPI, NodeGoat, DVGA): 184 findings, of which 121 were false.
 Each fix below is paired with the control that must KEEP firing, because the dangerous direction
@@ -58,7 +58,7 @@ class VendoredAssetTests(unittest.TestCase):
         self.assertFalse(is_vendored_asset(self.write("app/routes.js", APP_SOURCE)))
 
     def test_a_long_line_of_WHITESPACE_is_not_minified(self):
-        """The control for the density rule: an oversized scope must still be analysed.
+        """The control for the density rule: an oversized scope must still be analyzed.
 
         `tests/test_remaining_control_scope` builds exactly this — a real function padded with
         25,000 spaces — and it must not be mistaken for a generated bundle.

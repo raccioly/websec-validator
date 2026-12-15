@@ -17,7 +17,8 @@ directory. The recognized manifests are:
 
 `package.json`, `pyproject.toml`, `requirements*.txt`, `setup.py`, `Pipfile`, `pom.xml`,
 `build.gradle`, `build.gradle.kts`, `go.mod`, `Gemfile`, `composer.json`, `Cargo.toml`,
-`Package.swift`, `CMakeLists.txt` and `*.csproj`.
+`Package.swift`, `CMakeLists.txt`, `sfdx-project.json` (Salesforce DX), `mule-artifact.json`
+(MuleSoft) and `*.csproj`.
 
 A file belongs to the **deepest** service root that contains it. The repository root (`.`) is
 always a service, so files outside any nested manifest fall back to it. websec leaves manifests

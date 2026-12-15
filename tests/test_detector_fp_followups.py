@@ -119,7 +119,7 @@ class WeakPasswordHashTests(unittest.TestCase):
                                 f"the real weak hash was lost when ordered: {label}")
 
     def test_a_pkce_verifier_is_still_exempt(self):
-        """Pre-existing behaviour that must not regress: a PKCE verifier is hashed by design."""
+        """Pre-existing behavior that must not regress: a PKCE verifier is hashed by design."""
         source = ("function setPassword(u) {\n"
                   "const h = crypto.createHash('sha256').update(codeVerifier).digest('hex');\n}\n")
         self.assertEqual(_classes({"h.js": source}, "weak-password-hash"), [])

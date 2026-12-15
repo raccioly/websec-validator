@@ -3,8 +3,8 @@
   "brief_version": "0.21.0",
   "pages": 8,
   "sha256": {
-    "docs/websec-explained.html": "eef9cdd6e9cb5cacc3bcf798303ce1ab4849413142a5944032443289f709cf83",
-    "docs/websec-explained.pdf": "0b69473d4c51816a80663f3642cfc48a23dc3567762449c633ad3a409364c30c",
+    "docs/websec-explained.html": "3064514134a4e88789c801301a6cc1534a34aafeab7bd0ec9f55de71e8f8a469",
+    "docs/websec-explained.pdf": "7dd70b9cb76eb39381e953e2a0c4750daf8899ac780254be9d9de667be34af7a",
     "scripts/build-brief.py": "b740fd36a9926bd6a5e9ff40526f70f6abd3942aebe599c15dc7c0330d04ed7f"
   }
 }

@@ -28,7 +28,7 @@ def _init_repo(root: Path) -> None:
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
     subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=root, check=True)
     subprocess.run(["git", "config", "user.name", "t"], cwd=root, check=True)
-    # Pin the hooks dir to THIS repo. `hooks.install()` deliberately honours core.hooksPath so the
+    # Pin the hooks dir to THIS repo. `hooks.install()` deliberately honors core.hooksPath so the
     # guardrail lands in Husky's dir when a project uses one — which means an ambient (global or
     # system) core.hooksPath would otherwise redirect every install in this class, and the unlink in
     # test_uninstall_removes_pure_websec_hook, at that shared directory instead of the temp repo.

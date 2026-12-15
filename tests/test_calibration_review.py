@@ -38,7 +38,7 @@ class _Overlay(unittest.TestCase):
 
     The SHIPPED table is also isolated. These tests assert how a candidate moves (or fails to move)
     a probability, which must hold whatever the shipped corpus currently measures — pinning them to
-    it would make them fail every time the corpus is relabelled, which is a maintenance trap rather
+    it would make them fail every time the corpus is relabeled, which is a maintenance trap rather
     than a property of the code.
     """
 
@@ -278,7 +278,7 @@ class ReviewedClassGateTests(unittest.TestCase):
                          review_status="reviewed")), {"sqli"})
 
     def test_every_shipped_truth_entry_is_reviewed_and_binds_a_location(self):
-        """The corpus was relabelled on 2026-09-22; unreviewed wildcards must not come back."""
+        """The corpus was relabeled on 2026-09-22; unreviewed wildcards must not come back."""
         corpus = json.loads(
             (Path(__file__).resolve().parents[1] /
              "src/websec_validator/corpus.json").read_text())

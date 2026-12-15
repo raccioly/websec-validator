@@ -118,7 +118,7 @@ The run also writes SBOMs, an attack-surface table, the diff scope and a version
 | Support | Languages |
 |---|---|
 | **Deep, framework-aware analysis** — Django, Flask, FastAPI, Connexion, Express, Fastify, Next.js, tRPC, Supabase Edge, AWS SAM… | Python, JavaScript, TypeScript |
-| **Named sink checks** — direct command/query syntax (plus literal Spring and ASP.NET routes) | Java, C#, Go, Ruby, PHP |
+| **Named sink checks** — direct command/query syntax (plus literal Spring and ASP.NET routes) | Java, C#, Go, Ruby, PHP, Salesforce Apex and metadata, MuleSoft |
 | **Configuration or manual checks only** — reported as a `thin_language_coverage` gap | Kotlin/Android, Swift and Objective-C/iOS, Rust, C/C++ |
 | **Recognized, not analyzed** — reported as a coverage gap, never as clean | Elixir, Scala, Clojure, Erlang, Perl, Lua, Dart, shell, server-side templates and more |
 
@@ -141,8 +141,8 @@ scanners are language-agnostic. A completed check with no match is not proof tha
 The [changelog](https://github.com/raccioly/websec-validator/blob/main/CHANGELOG.md) records what each
 release changed; [Upgrading](https://github.com/raccioly/websec-validator/blob/main/docs/upgrade.md)
 indexes the migration notes — 0.14.0 (schema 2.0), the 0.17.0 exit-code split
-(`2` = usage error, `3` = incomplete run) and 0.22.0 (exit codes enforced everywhere, subdirectory
-`--diff`/`gate` scoping, `.websec-ignore` path matching). Unresolved gaps and their acceptance tests live in the
+(`2` = usage error, `3` = incomplete run), 0.22.0 (exit codes enforced everywhere, subdirectory
+`--diff`/`gate` scoping, `.websec-ignore` path matching) and 0.28.0 (`websec init --claimspec` removed). Unresolved gaps and their acceptance tests live in the
 [remaining-work specification](https://github.com/raccioly/websec-validator/blob/main/specs/001-continuous-security-improvement/spec.md).
 
 These are scoped review tools. Manual profiles, unknown routes, dynamic behavior and unsupported

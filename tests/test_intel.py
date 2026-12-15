@@ -86,7 +86,7 @@ class IntelligenceTests(unittest.TestCase):
         rows=[{'cve':'CVE-2025-12345'},{'cve':'CVE-2025-99999'}]; enrichment.enrich_exploitability(rows,self.root)
         self.assertEqual(rows[0]['intel']['provenance'],'legacy-unverified'); self.assertNotIn('epss',rows[1])
     def test_shipped_calibration_is_reviewed_and_measured(self):
-        """Relabelled 2026-09-22: the shipped table carries reviewed labels, not quarantined ones.
+        """Relabeled 2026-09-22: the shipped table carries reviewed labels, not quarantined ones.
 
         The quarantine RULE — which withdrew the previous labels — is exercised against a synthetic
         historical table in test_calibration_claimspec, so it stays covered without pinning this

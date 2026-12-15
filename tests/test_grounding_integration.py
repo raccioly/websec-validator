@@ -97,7 +97,7 @@ class LimitationGapTests(unittest.TestCase):
         coverage.add_source_flow(facts)
         gap = next(g for g in facts["coverage"]["gaps"] if g["kind"] == "source_flow_limit")
         self.assertIn("lib/huge.mjs", gap["detail"])
-        self.assertTrue(gap["execution"])          # not fully analysed stays incomplete, like oversized
+        self.assertTrue(gap["execution"])          # not fully analyzed stays incomplete, like oversized
 
     def test_scanner_file_limitations_are_visible_but_not_execution_loss(self):
         facts = {}

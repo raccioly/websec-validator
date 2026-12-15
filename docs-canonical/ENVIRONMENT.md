@@ -2,7 +2,7 @@
 
 <!-- docguard:version 0.9.0 -->
 <!-- docguard:status approved -->
-<!-- docguard:last-reviewed 2026-10-01 -->
+<!-- docguard:last-reviewed 2026-12-15 -->
 <!-- docguard:owner @raccioly -->
 <!-- docguard:quality negation-load off — the tool's defining property is needing almost nothing (no runtime deps, no required env vars, no running app); the negations accurately describe optional-everything setup. -->
 
@@ -23,7 +23,7 @@ Docker target bundles a selected scanner set; `--target core` builds a scanner-f
 | Python | 3.11+ | Runtime (on stock macOS `python3` is often 3.9 — use `pipx`, Homebrew, or pyenv) |
 | pipx | latest | Recommended install method (isolates the CLI, picks a 3.11+ interpreter) |
 | OWASP Noir | latest | **Optional** route engine (50+ frameworks); regex fallback if absent — `brew install noir` |
-| Trivy / Gitleaks / Semgrep / Checkov | latest | **Optional** static scanners, only run with `--scan`; install for fuller coverage. Prowler is detected and reported but has no invocation, so it is never executed |
+| Trivy / Gitleaks / Semgrep / Checkov / Bandit / gosec / Brakeman / OSV-Scanner | latest | **Optional** static scanners, only run with `--scan` (the pre-push hook runs a dependency scan by default); install for fuller coverage. TruffleHog runs only with `--verify-secrets`. Prowler is detected and reported but has no invocation, so it is never executed |
 | Docker | latest | **Optional** — core/bundled image targets, with native amd64/arm64 contracts |
 
 `websec doctor` reports which of the optional tools are present on your machine.
@@ -40,12 +40,12 @@ The core CLI requires no environment variables. Optional integrations use:
 | `WEBSEC_CALIBRATION_HOME` | ❌ No | `~/.cache/websec-validator/` | Relocates the gitignored, local-only calibration overlay that personalizes confidence to your apps. |
 | `WEBSEC_UPDATE_HOME` | No | `~/.cache/websec-validator/` | Absolute operator-selected directory for version/check-time `release.json` only; does not enable online checks. |
 | `WEBSEC_HOOK_FAIL_ON` | No | `high` | Native pre-push severity gate; changing it invalidates accepted baseline policy. |
-| `WEBSEC_HOOK_SCAN` | No | `0` | Set to `1` to execute optional scanners in native hooks. |
-| `WEBSEC_HOOK_SCANNERS` | No | Empty | Comma-separated required adapters; requires `WEBSEC_HOOK_SCAN=1`. |
-| `WEBSEC_SKIP_HOOK` | No | `0` | Explicit native-hook bypass when set to `1`; does not advance the accepted baseline. An honoured bypass is now RECORDED to `$GIT_DIR/websec-guardrail/bypass.jsonl`. It is NOT honoured by the agent-loop hook, because an agent can set an environment variable itself. |
+| `WEBSEC_HOOK_SCAN` | No | pre-push: dependency scan; post-commit: off | Unset on pre-push runs a dependency scan (osv-scanner, else trivy) that blocks on vulnerable dependencies. `deps` asks for that scan on either hook, `1` runs every static scanner, `0` turns scanning off. |
+| `WEBSEC_HOOK_SCANNERS` | No | Empty | Comma-separated required adapters; needs scanning on (`WEBSEC_HOOK_SCAN` unset on pre-push, `deps` or `1`). |
+| `WEBSEC_SKIP_HOOK` | No | `0` | Explicit native-hook bypass when set to `1`; does not advance the accepted baseline. An honored bypass is now RECORDED to `$GIT_DIR/websec-guardrail/bypass.jsonl`. It is NOT honored by the agent-loop hook, because an agent can set an environment variable itself. |
 | `WEBSEC_GATE_FAIL_ON` | No | `medium` | Severity threshold for the agent-loop `PostToolUse` gate. |
 | `WEBSEC_GATE_MIN_CONFIDENCE` | No | `low` | Confidence floor for the agent-loop gate; `low` applies no filtering. |
-| `WEBSEC_ACTOR` | No | — | Operator identity recorded under `attribution.declared`. SELF-ASSERTED and labelled as unverified — not audit evidence. |
+| `WEBSEC_ACTOR` | No | — | Operator identity recorded under `attribution.declared`. SELF-ASSERTED and labeled as unverified — not audit evidence. |
 | `WEBSEC_AGENT_MODEL` / `WEBSEC_AGENT_HARNESS` / `WEBSEC_AGENT_SESSION` | No | — | Agent identity recorded under `attribution.declared`; same self-asserted caveat. |
 
 > **Detection signatures, not consumed by the tool.** `JWT_SECRET` (and the `'dev-secret'` fallback)
@@ -166,7 +166,7 @@ proxies and curl configuration so local-only destinations cannot be rerouted by 
 
 For MCP HTTP, supply `WEBSEC_MCP_TOKEN`, then run
 `websec mcp --http --allow-root /absolute/project`. Repeat `--allow-root` to add approved roots.
-The default root is the startup directory. Binding to non-loopback addresses is refused.
+There is no default root: without `--allow-root`, the server refuses to start (exit `2`). Binding to non-loopback addresses is refused.
 
 ## Offline Workbench and Explicit Feed Refresh
 
