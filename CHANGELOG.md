@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.27.1] — 2026-12-15
+
 ### Fixed
 
 - **Semgrep `--config auto` compatibility (`scanners.py`)**: removed `--metrics=off` so Semgrep 1.186+ runs `--config auto` without exiting `2` (`Cannot create auto config when metrics are off`).
@@ -2254,7 +2256,8 @@ The initial public line. Highlights across 0.2.1–0.2.9:
 ### Fixed
 - Scanner-contamination and rate-limit fixes (agent-wallet dogfood).
 
-[Unreleased]: https://github.com/raccioly/websec-validator/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/raccioly/websec-validator/compare/v0.27.1...HEAD
+[0.27.1]: https://github.com/raccioly/websec-validator/compare/v0.27.0...v0.27.1
 [0.27.0]: https://github.com/raccioly/websec-validator/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/raccioly/websec-validator/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/raccioly/websec-validator/compare/v0.24.0...v0.25.0
