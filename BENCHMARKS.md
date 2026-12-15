@@ -239,7 +239,7 @@ The suite must be nonempty. The detector revision must stay consistent. Eligibil
 activate a detector. Generate fresh examples when the shipped detector revision changes.
 
 
-## Final source integration — fourth phase (historical)
+## Final source integration — fourth phase (v0.14.0, 2026-09-14)
 
 The independently reviewed phase passed 1082 tests on Python 3.14.7 (21.492s) and Python 3.12.14
 (22.536s), 41 automation checks, and 15 isolated-wheel commands. Wheel SHA256:

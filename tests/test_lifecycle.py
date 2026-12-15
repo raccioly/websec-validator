@@ -80,6 +80,7 @@ class IdentityTests(unittest.TestCase):
             self.assertEqual(result["new_count"], 1, field)
             self.assertEqual(result["unchanged_count"], 0, field)
 
+    # @req specs/001-continuous-security-improvement/spec.md#FR-004
     def test_missing_observation_is_not_verified_fixed(self):
         prior = baseline.Baseline([finding()])
         result = baseline.diff({"findings": [], "coverage": {"execution_complete": False}}, prior)
@@ -265,6 +266,7 @@ class RepairEvidenceTests(unittest.TestCase):
     def validate(self):
         return repairs.validate_verification(self.plan, self.record, self.ledger, self.coverage, evidence_root=self.root)
 
+    # @req specs/001-continuous-security-improvement/spec.md#FR-004
     def test_valid_fixed_build_transition_accepts_bound_evidence(self):
         result = self.validate()
         self.assertTrue(result["accepted"], result["errors"])
@@ -279,6 +281,7 @@ class RepairEvidenceTests(unittest.TestCase):
         self.record["plan_id"] = other["plan_id"]
         self.assertFalse(self.validate()["accepted"])
 
+    # @req specs/001-continuous-security-improvement/spec.md#FR-004
     def test_original_negative_artifact_must_exist_and_match_hash(self):
         (self.root / "before.json").unlink()
         self.assertFalse(self.validate()["accepted"])

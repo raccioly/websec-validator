@@ -56,6 +56,7 @@ def _script(pre_push: bool = False) -> str:
     return _store._script(pre_push, pinned_fn=_safe_pinned_python)
 
 
+# @implements websec.continuous-security-improvement#FR-005
 def install(path: Path | None = None, *, pre_push: bool = False) -> str:
     return _store.install(path, pre_push=pre_push, script_fn=_script)
 

@@ -72,6 +72,7 @@ class PrepareTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.rp.set_pyproject_version('[project]\nname = "x"\n', "0.13.0")
 
+    # @req specs/001-continuous-security-improvement/spec.md#FR-006
     def test_closes_the_unreleased_section(self):
         src = "# Changelog\n\n## [Unreleased]\n\n### Fixed\n- a thing\n\n## [0.11.0] — 2026-01-01\n"
         out = self.rp.close_changelog(src, "0.12.0", "2026-09-11")
@@ -96,6 +97,7 @@ class LinkRefTests(unittest.TestCase):
     def _refs(self, prev="v0.12.0"):
         return f"[Unreleased]: {self.base}/compare/{prev}...HEAD\n[0.11.0]: {self.base}/compare/v0.10.0...v0.11.0\n"
 
+    # @req specs/001-continuous-security-improvement/spec.md#FR-006
     def test_repoints_unreleased_and_adds_this_version(self):
         out = self.rp.update_link_refs(self._refs(), "0.13.0", "")
         self.assertIn(f"[Unreleased]: {self.base}/compare/v0.13.0...HEAD", out)

@@ -137,6 +137,7 @@ def removal_reason(repo: Path, base: str | None = None, ref: str = "HEAD") -> st
     return found.group("reason").strip() if found else None
 
 
+# @implements websec.continuous-security-improvement#FR-006
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default=".", help="repository root")

@@ -391,6 +391,7 @@ def is_client_file(rel: str, text: str = "") -> bool:
                 and not _SERVER_IMPORT.search(text))
 
 
+# @implements websec.continuous-security-improvement#FR-001
 class RepoContext:
     """Walk the tree once; cache file text; serve cheap queries to every extractor."""
 

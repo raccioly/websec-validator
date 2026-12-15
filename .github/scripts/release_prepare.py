@@ -51,6 +51,7 @@ def update_link_refs(text: str, version: str, repo_url: str) -> str:
         text, count=1)
 
 
+# @implements websec.continuous-security-improvement#FR-006
 def main() -> int:
     version = sys.argv[1]
     today = sys.argv[2] if len(sys.argv) > 2 else dt.date.today().isoformat()

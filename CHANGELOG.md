@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Spec traceability.** Tests that verify a spec requirement now say so with `@req`, and the code that implements spec 001 carries `@implements`, so DocGuard can follow each requirement to its evidence. A new test checks that the package declares no runtime dependencies and that runtime code imports only the standard library.
+
 ## [0.28.0] — 2026-12-15
 
 Migration: only if a script calls `websec init --claimspec`. It now exits `2` and writes nothing; keep acknowledgements in `.websec-ignore`. Nothing else changes.

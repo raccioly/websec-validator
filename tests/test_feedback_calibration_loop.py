@@ -67,6 +67,7 @@ class LoopTests(unittest.TestCase):
                             "--out", str(self.out),
                             "--ledger", str(self.run_dir / "findings-ledger.json"))
 
+    # @req specs/002-calibration-honesty-and-structural-coverage/spec.md#SC-006
     def test_reporting_queues_a_candidate_and_says_so(self):
         code, output = self.report_fp()
         self.assertEqual(code, 0)
@@ -90,6 +91,7 @@ class LoopTests(unittest.TestCase):
             self.assertFalse((Path(self.tmp.name) / name).exists())
             self.assertFalse((self.out / name).exists())
 
+    # @req specs/002-calibration-honesty-and-structural-coverage/spec.md#SC-006
     def test_the_probability_does_not_move_until_a_human_accepts(self):
         before = calibration.apply("ssrf", "LOW", calibration.load())
         self.report_fp()
@@ -110,6 +112,7 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("requires --reason", output)
 
+    # @req specs/002-calibration-honesty-and-structural-coverage/spec.md#SC-006
     def test_accept_with_reason_records_exactly_one_sample(self):
         self.report_fp()
         cid = calibration.candidates()[0]["candidate_id"]

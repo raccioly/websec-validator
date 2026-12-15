@@ -125,9 +125,34 @@
             "line": 56
           },
           {
+            "requirementId": "FR-014",
+            "file": "tests/test_runtime_dependencies.py",
+            "line": 27
+          },
+          {
+            "requirementId": "FR-014",
+            "file": "tests/test_runtime_dependencies.py",
+            "line": 33
+          },
+          {
             "requirementId": "SC-005",
             "file": "tests/test_unanalyzed_coverage.py",
             "line": 172
+          },
+          {
+            "requirementId": "SC-006",
+            "file": "tests/test_feedback_calibration_loop.py",
+            "line": 70
+          },
+          {
+            "requirementId": "SC-006",
+            "file": "tests/test_feedback_calibration_loop.py",
+            "line": 94
+          },
+          {
+            "requirementId": "SC-006",
+            "file": "tests/test_feedback_calibration_loop.py",
+            "line": 115
           },
           {
             "requirementId": "SC-007",
@@ -212,8 +237,49 @@
           "checked": 34,
           "total": 35
         },
-        "implementationEvidence": [],
+        "implementationEvidence": [
+          {
+            "requirementId": "FR-001",
+            "file": "src/websec_validator/extractors/base.py",
+            "line": 394
+          },
+          {
+            "requirementId": "FR-004",
+            "file": "src/websec_validator/repairs.py",
+            "line": 88
+          },
+          {
+            "requirementId": "FR-005",
+            "file": "src/websec_validator/hooks.py",
+            "line": 59
+          },
+          {
+            "requirementId": "FR-006",
+            "file": ".github/scripts/release_prepare.py",
+            "line": 54
+          }
+        ],
         "testEvidence": [
+          {
+            "requirementId": "FR-001",
+            "file": "tests/test_read_boundary.py",
+            "line": 45
+          },
+          {
+            "requirementId": "FR-001",
+            "file": "tests/test_read_boundary.py",
+            "line": 144
+          },
+          {
+            "requirementId": "FR-001",
+            "file": "tests/test_runtime_dependencies.py",
+            "line": 28
+          },
+          {
+            "requirementId": "FR-001",
+            "file": "tests/test_runtime_dependencies.py",
+            "line": 34
+          },
           {
             "requirementId": "FR-002",
             "file": "tests/test_python_uploads.py",
@@ -225,6 +291,21 @@
             "line": 31
           },
           {
+            "requirementId": "FR-004",
+            "file": "tests/test_lifecycle.py",
+            "line": 83
+          },
+          {
+            "requirementId": "FR-004",
+            "file": "tests/test_lifecycle.py",
+            "line": 269
+          },
+          {
+            "requirementId": "FR-004",
+            "file": "tests/test_lifecycle.py",
+            "line": 284
+          },
+          {
             "requirementId": "FR-005",
             "file": "tests/test_container_contracts.py",
             "line": 17
@@ -233,6 +314,36 @@
             "requirementId": "FR-005",
             "file": "tests/test_precommit_lifecycle.py",
             "line": 16
+          },
+          {
+            "requirementId": "FR-006",
+            "file": ".github/scripts/test_release.py",
+            "line": 75
+          },
+          {
+            "requirementId": "FR-006",
+            "file": ".github/scripts/test_release.py",
+            "line": 100
+          },
+          {
+            "requirementId": "FR-006",
+            "file": ".github/scripts/test_test_floor.py",
+            "line": 134
+          },
+          {
+            "requirementId": "FR-006",
+            "file": ".github/scripts/test_test_floor.py",
+            "line": 144
+          },
+          {
+            "requirementId": "SC-001",
+            "file": ".github/scripts/test_test_floor.py",
+            "line": 135
+          },
+          {
+            "requirementId": "SC-001",
+            "file": ".github/scripts/test_test_floor.py",
+            "line": 145
           }
         ]
       }
