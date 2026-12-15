@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.28.0] — 2026-12-15
+
 Migration: only if a script calls `websec init --claimspec`. It now exits `2` and writes nothing; keep acknowledgements in `.websec-ignore`. Nothing else changes.
 
 ### Removed
@@ -2273,7 +2275,8 @@ The initial public line. Highlights across 0.2.1–0.2.9:
 ### Fixed
 - Scanner-contamination and rate-limit fixes (agent-wallet dogfood).
 
-[Unreleased]: https://github.com/raccioly/websec-validator/compare/v0.27.1...HEAD
+[Unreleased]: https://github.com/raccioly/websec-validator/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/raccioly/websec-validator/compare/v0.27.1...v0.28.0
 [0.27.1]: https://github.com/raccioly/websec-validator/compare/v0.27.0...v0.27.1
 [0.27.0]: https://github.com/raccioly/websec-validator/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/raccioly/websec-validator/compare/v0.25.0...v0.26.0
