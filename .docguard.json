@@ -1,7 +1,7 @@
 {
   "$schema": "https://raccioly.github.io/docguard/schemas/docguard-config.schema.json",
   "projectName": "websec-validator",
-  "version": "0.5",
+  "version": "0.6",
   "profile": "cli",
   "enforcement": "standard",
   "projectType": "library",
@@ -51,5 +51,6 @@
     "apiDocSmells": true,
     "metricsConsistency": true
   },
-  "severity": {}
+  "severity": {},
+  "findingSeverity": {}
 }
