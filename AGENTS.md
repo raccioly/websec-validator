@@ -29,7 +29,10 @@ pass. Pure-Python, **stdlib only, zero runtime dependencies**; it shells out to 
 - **Long-form methodology** (the why behind every check): `docs/METHODOLOGY.md`
 - **Proof protocol**: `corpus/PROOF-PROTOCOL.md`
 - **Drift tracking**: `DRIFT-LOG.md` · **Change tracking**: `CHANGELOG.md`
-- **Specs**: `specs/` (Spec Kit layout; this repo has no `.specify/` directory or separate constitution file)
+- **Specs**: `specs/` (Spec Kit). A new feature starts with `/speckit-specify`, then `/speckit-plan`
+  and `/speckit-tasks`, before code. `.specify/` holds the Spec Kit templates and scripts.
+  `.specify/memory/constitution.md` holds the development rules that every plan is checked against.
+  It is not the `CONSTITUTION.md` that `websec run` writes for a scanned target.
 
 ## Build & Dev Commands
 
