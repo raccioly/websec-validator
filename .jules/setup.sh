@@ -29,7 +29,7 @@ echo "== the package, editable, with no dependencies (it has none at runtime)"
 "$PY" -m websec_validator --version
 
 echo "== the docs check at the pin RULES.md uses, cached into the snapshot"
-npx -y docguard-cli@0.43.0 --version < /dev/null
+npx -y docguard-cli@0.53.0 --version < /dev/null
 
 echo "== the suite must be green here before any routine runs"
 # stdin detached and output to a file: attached to the Jules console, the run was killed mid-suite
