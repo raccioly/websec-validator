@@ -85,6 +85,7 @@ def _valid_context(context) -> bool:
             and bool(re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", context["source_digest"])))
 
 
+# @implements websec.continuous-security-improvement#FR-004
 def validate_verification(plan: dict, record: dict, rerun_ledger: dict, coverage: dict,
                           *, evidence_root: Path | None = None) -> dict:
     """Validate a claimed source transition using bound test artifacts and complete rerun evidence.

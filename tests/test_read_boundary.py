@@ -42,6 +42,7 @@ class ReadBoundaryTests(unittest.TestCase):
         self.assertEqual(ctx.glob("**/package.json"), [package])
         self.assertTrue(ctx.exists("package.json"))
 
+    # @req specs/001-continuous-security-improvement/spec.md#FR-001
     def test_external_paths_and_file_symlinks_are_rejected_by_every_api(self):
         outside = self.write("outside.py", root=self.base)
         alias = self.repo / "alias.py"
@@ -140,6 +141,7 @@ class ReadBoundaryTests(unittest.TestCase):
         self.assertEqual(ctx.code_files, [source])
         self.assertEqual(ctx.text(alias), "")
 
+    # @req specs/001-continuous-security-improvement/spec.md#FR-001
     def test_private_and_skip_directories_are_pruned_before_enumeration(self):
         for directory in (".local", "node_modules", ".git"):
             self.write(f"{directory}/nested/source.py")

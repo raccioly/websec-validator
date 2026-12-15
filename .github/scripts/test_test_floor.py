@@ -131,6 +131,8 @@ class EndToEndTests(unittest.TestCase):
     def test_equal_count_passes(self):
         self.assertEqual(_run(self.root).returncode, 0)
 
+    # @req specs/001-continuous-security-improvement/spec.md#FR-006
+    # @req specs/001-continuous-security-improvement/spec.md#SC-001
     def test_removing_tests_fails(self):
         (self.root / "tests" / "test_beta.py").unlink()
         _commit(self.root, "remove a suite")
@@ -139,6 +141,8 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("fell from 10 to 5", result.stdout)
         self.assertIn("Test-Removal", result.stdout)
 
+    # @req specs/001-continuous-security-improvement/spec.md#FR-006
+    # @req specs/001-continuous-security-improvement/spec.md#SC-001
     def test_neutering_a_suite_in_place_fails(self):
         # The subtler removal: the file stays, the cases go.
         _suite_file(self.root, "test_beta", 1)
