@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Spec Kit adopted in full.** `.specify/` (templates, scripts and workflow for Claude Code and Codex) is now committed, with a project constitution in `.specify/memory/constitution.md`. Each of its rules names the committed source that already states it. New features start with `/speckit-specify`, `/speckit-plan` and `/speckit-tasks`. This changes how the repository is developed, not the CLI.
 - **Spec traceability.** Tests that verify a spec requirement now say so with `@req`, and the code that implements spec 001 carries `@implements`, so DocGuard can follow each requirement to its evidence. A new test checks that the package declares no runtime dependencies and that runtime code imports only the standard library.
 
 ## [0.28.0] — 2026-12-15

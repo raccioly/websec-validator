@@ -19,14 +19,14 @@ CLAUDE.md
 !tests/fixtures/**/.claude/
 !tests/fixtures/**/CLAUDE.md
 # DocGuard / Spec Kit agent tooling — auto-installed skills + slash commands + runtime cache.
-# The PRODUCT (committed): .docguard.json, .docguardignore, docs-canonical/, AGENTS.md, CHANGELOG.md, DRIFT-LOG.md
+# The PRODUCT (committed): .docguard.json, .docguardignore, docs-canonical/, AGENTS.md, CHANGELOG.md, DRIFT-LOG.md,
+# and .specify/ (Spec Kit templates, scripts and the project constitution; .specify/.gitignore drops local state).
 .docguard/
 graphify-out/
 .agent/
 .agents/
 .codex/
 commands/
-.specify/
 
 # python
 __pycache__/
