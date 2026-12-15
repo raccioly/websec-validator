@@ -1,7 +1,7 @@
 """Deterministic FP-exclusion pre-pass — pre-compute what a downstream LLM reviewer would filter out.
 
 anthropics/claude-code-security-review reduces false positives in two stages: a set of hard, regex-shaped
-exclusion rules, and then a per-finding LLM re-judgement pass (an extra model call for EVERY surviving
+exclusion rules, and then a per-finding LLM re-judgment pass (an extra model call for EVERY surviving
 finding). The first stage is pure logic — no model needed. websec encodes the same categories, so it can
 TAG findings a reviewer would drop before that reviewer ever spends a token on them.
 
@@ -37,7 +37,7 @@ _LOW_SIGNAL_CLASSES: dict = {
 _DOC_SUFFIXES = (".md", ".mdx", ".rst", ".txt", ".adoc")
 
 # languages whose runtime forecloses classic memory-safety bugs — a memory-safety finding there is
-# almost always a scanner artefact.
+# almost always a scanner artifact.
 # Product directories whose names merely BEGIN with a test-ish word — never treat these as fixtures.
 _PRODUCT_LOOKALIKE = re.compile(r"(?:^|/)(?:testimonial|testament|contest|latest|protest)[\w-]*/", re.I)
 
@@ -68,7 +68,7 @@ def evaluate(finding: dict, facts: dict | None = None) -> tuple:
         langs = {str(x).lower() for x in ((facts or {}).get("stack", {}) or {}).get("languages", [])}
         if langs and langs <= _MEMORY_SAFE:
             return True, (f"memory-safety class in a memory-safe stack "
-                          f"({', '.join(sorted(langs))}) — almost certainly a scanner artefact")
+                          f"({', '.join(sorted(langs))}) — almost certainly a scanner artifact")
     return False, ""
 
 

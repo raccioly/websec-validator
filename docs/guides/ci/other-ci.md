@@ -53,8 +53,8 @@ What lands in each run directory (`websec-out/runs/<generated>/`):
 | `sbom.cdx.json` / `sbom.spdx.json` | With `--sbom` |
 
 `websec-out/latest` advances only after a **completed** run. A partial attempt keeps its own
-directory and leaves `latest` pointing at the previous completed run. To get the current attempt
-whatever its outcome, add `--format json` and read the `generated` field from stdout. See the
+directory, published as `websec-out/partial` (since 0.24.0), and leaves `latest` pointing at the
+previous completed run. To get the current attempt whatever its outcome, add `--format json` and read the `generated` field from stdout. See the
 [outputs reference](../../reference/outputs.md).
 
 ## GitLab CI
@@ -213,7 +213,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/scan" \
 does not have to reverse-engineer internal shapes. Top-level fields: `schema_version`, `tool`,
 `tool_version`, `generated`, `target`, `summary` (`total`, `by_severity`, `by_confidence`,
 `suppressed`, `acknowledged`, `dynamic_included`), `calibration`, `verification_context`,
-`attribution`, `coverage` and `findings`. JSON Schemas ship in the package; see the
+`attribution`, `coverage` and `findings`, plus `gate`, `baseline` and `run` when they apply. JSON Schemas ship in the package; see the
 [outputs reference](../../reference/outputs.md).
 
 A stdlib-only post-processing step, for example to fail a job if the envelope says execution was

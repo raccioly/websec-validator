@@ -304,7 +304,7 @@ class SkippedDirectoryTests(unittest.TestCase):
     def test_skipped_build_directory_holding_source_is_a_coverage_gap(self):
         self.write("build/handler.py", VULN)
         self.write("build/lib/more.ts", "export const x = 1\n")
-        self.write("dist/bundle.css", "body{}\n")         # not an analysable suffix
+        self.write("dist/bundle.css", "body{}\n")         # not an analyzable suffix
         facts = run_all(self.root, "test")
         self.assertNotIn("build/handler.py", facts["coverage"]["inputs"])   # still skipped
         gaps = self._gaps(facts, "skipped_directory_code")

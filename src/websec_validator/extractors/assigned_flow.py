@@ -263,7 +263,7 @@ def javascript(source, budget, *, source_pattern=REQUEST, sink_pattern=JS_CALL,
             if extended is None and end - start >= MAX_EXPRESSION:
                 extended = allowance
             if extended is not None:
-                # Analysed in full only if it ends structurally within the remaining allowance;
+                # Analyzed in full only if it ends structurally within the remaining allowance;
                 # otherwise the file's walk stops here, visibly, as it always did.
                 if not closed or end - start > extended:
                     result['errors'].append({'kind': 'LimitReached', 'detail': 'JS assignment expression budget exceeded'})

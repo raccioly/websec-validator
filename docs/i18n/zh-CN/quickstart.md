@@ -1,8 +1,8 @@
 # 快速入门
 
-> **Translation notice:** English is authoritative. Translated from websec-validator v0.21.1 — if this page and the [English original](../../quickstart.md) disagree, follow the English one.
+> **Translation notice:** English is authoritative. Translated from websec-validator v0.28.0 — if this page and the [English original](../../quickstart.md) disagree, follow the English one.
 >
-> **翻译说明：** 以英文版为准。本文译自 websec-validator v0.21.1 —— 如果本页与[英文原文](../../quickstart.md)不一致，请以英文版为准。
+> **翻译说明：** 以英文版为准。本文译自 websec-validator v0.28.0 —— 如果本页与[英文原文](../../quickstart.md)不一致，请以英文版为准。
 
 [English](../../quickstart.md) · [Português (Brasil)](../pt-BR/quickstart.md) · [Español](../es/quickstart.md) · **简体中文**
 
@@ -188,7 +188,9 @@ Gitleaks、Semgrep、Checkov，以及在检测到相应语言时运行的 Bandit
 
 ## 如果有些结果看起来不对
 
-- `tests/`、`examples/` 或 `fixtures/` 中有大量发现项？运行 `websec init` 生成一份经过审阅的 `.websec-ignore` 框架。
+- `tests/`、`examples/` 或 `fixtures/` 中有大量发现项？先运行 `websec init --dry-run`，再运行 `websec init`，生成一份经过审阅的
+  `.websec-ignore` 框架。在一次完成的 `--scan` 运行之后，某个目录可能只有密钥类发现项。对这样的目录，`init` 会提议带日期的
+  `fingerprint:` 确认项，而不是隐藏整个目录。
   参见 [Triage and suppression](../../guides/triage-and-suppression.md)。
 - 某个发现项你已经核查过，认为是错的？`websec feedback` 会离线记录它，并打印一个预先填好的 issue 链接；不会发送任何内容。
 - 其他任何问题：[Troubleshooting](../../troubleshooting.md)。

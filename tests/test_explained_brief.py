@@ -148,7 +148,7 @@ class BriefMatchesDetectionPipeline(unittest.TestCase):
             self.assertTrue(_has(label), label)
 
     def test_calibration_counts_and_scoring_rule(self):
-        # 0.18.0 relabelled the corpus: the table is now reviewed and live, and "unknown" is
+        # 0.18.0 relabeled the corpus: the table is now reviewed and live, and "unknown" is
         # excluded from BOTH sides rather than scored as a false positive. The brief's claim
         # is about that split, so both halves are checked.
         shipped = json.loads((PKG / "calibration.json").read_text(encoding="utf-8"))

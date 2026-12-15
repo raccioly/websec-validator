@@ -34,7 +34,7 @@ def materialize(destination: Path) -> Path:
 
 
 def run(log=print) -> int:
-    """Scan the bundled sample and summarise what it found."""
+    """Scan the bundled sample and summarize what it found."""
     from . import __version__, findings, recon
 
     temp = Path(tempfile.mkdtemp(prefix="websec-demo-"))

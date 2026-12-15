@@ -20,7 +20,7 @@ extractors in `src/websec_validator/extractors/`, the profile catalog in
 | 1. Deep analysis | All 22 extractors, with rules written for these languages' idioms and frameworks | Python (`python`), JavaScript (`node`), TypeScript (`typescript`) |
 | 2. Named sink checks | A bounded profile of direct-syntax command/query checks (plus literal routes for Java and .NET). The other extractors still read the files, but their rules target tier-1 idioms | Java (`java`), C# (`csharp`), Go (`go`), Ruby (`ruby`), PHP (`php`), Salesforce Apex (`apex`), Salesforce metadata (`salesforce-metadata`), MuleSoft (`mule`) |
 | 3. Configuration or manual checks only | One explicit configuration check, or a manual-review placeholder. No injection, secret or authorization rules. Reported as a `thin_language_coverage` gap | Kotlin (`kotlin`), Swift (`swift`), Objective-C (`objective-c`), Rust (`rust`), C (`c`), C++ (`cpp`) |
-| 4. Recognized, not analyzed | websec counts and names them in `coverage.json`. It never reads or matches them | See [tier 4](#tier-4-recognised-but-not-analysed) |
+| 4. Recognized, not analyzed | websec counts and names them in `coverage.json`. It never reads or matches them | See [tier 4](#tier-4-recognized-but-not-analyzed) |
 
 The split between tiers 1, 2 and 3 comes from the code. `coverage.thin_languages()` treats `python`,
 `node` and `typescript` as first-class. It credits languages that have a profile with a `sink`
@@ -67,7 +67,7 @@ Notes on the columns:
 
 ## Tier 1: deep analysis
 
-All 22 extractors run over every analysable file. Their patterns target JS/TS and Python idioms
+All 22 extractors run over every analyzable file. Their patterns target JS/TS and Python idioms
 (`req.body`, `request.args`, decorators, `res.json(...)`). Several lanes parse Python with the
 standard-library `ast` module. The code contains these framework-aware lanes:
 
@@ -118,7 +118,7 @@ websec capabilities
 
 | Profile id | Languages | Check ids | What the check matches |
 |---|---|---|---|
-| `java-spring` | `java` | `java-direct-command`, `java-direct-query`, `spring-literal-routes` | `Runtime.getRuntime().exec` / `new ProcessBuilder`, and `executeQuery`/`executeUpdate`/`execute`/`createQuery`/`createNativeQuery`, where a request read (`request.getParameter`/`getHeader`/`getQueryString`) appears directly in the argument. Since 0.24.0, SQL text built by concatenation is analysed for `query`/`queryFor*`/`update`/`batchUpdate`/`execute*`/`prepareStatement`/`createQuery`: string literals, `UPPER_SNAKE`/`static final` constants, numbers and numeric- or UUID-typed parameters are not input, a one-hop SQL variable is followed, and a `@RequestParam`/`@PathVariable`/`@RequestBody` parameter in the text is a request source (HIGH). Literal `@GetMapping`-style routes |
+| `java-spring` | `java` | `java-direct-command`, `java-direct-query`, `spring-literal-routes` | `Runtime.getRuntime().exec` / `new ProcessBuilder`, and `executeQuery`/`executeUpdate`/`execute`/`createQuery`/`createNativeQuery`, where a request read (`request.getParameter`/`getHeader`/`getQueryString`) appears directly in the argument. Since 0.24.0, SQL text built by concatenation is analyzed for `query`/`queryFor*`/`update`/`batchUpdate`/`execute*`/`prepareStatement`/`createQuery`: string literals, `UPPER_SNAKE`/`static final` constants, numbers and numeric- or UUID-typed parameters are not input, a one-hop SQL variable is followed, and a `@RequestParam`/`@PathVariable`/`@RequestBody` parameter in the text is a request source (HIGH). Literal `@GetMapping`-style routes |
 | `dotnet` | `csharp` | `dotnet-direct-command`, `dotnet-direct-query`, `dotnet-literal-routes` | `Process.Start` / `new ProcessStartInfo`, and `new SqlCommand` / `FromSqlRaw` / `ExecuteSqlRaw` / `ExecuteSqlCommand`, fed directly by `Request.Query`/`Form`/`Headers[...]`. Literal `MapGet(...)` and `[HttpGet("...")]` routes |
 | `go` | `go` | `go-direct-command`, `go-direct-query` | `exec.Command(Context)` and `.Query`/`QueryRow`/`Exec(Context)` fed directly by `r.FormValue(...)` or `r.URL.Query().Get(...)` |
 | `ruby` | `ruby` | `ruby-direct-command`, `ruby-direct-query` | `system`/`exec`/`IO.popen` and `.execute`/`find_by_sql`/`where` fed directly by `params[...]`; literal-key hash `where` conditions count as parameterized |
@@ -154,7 +154,7 @@ How profiles are selected and reported:
 - Tier-3 languages also produce a `thin_language_coverage` gap with this text: *"files were read, but websec has no
   injection, secret or authorization rules for these languages."*
 
-## Tier 4: recognised but not analysed
+## Tier 4: recognized but not analyzed
 
 These suffixes are program source that no extractor reads (`base.UNANALYZED_SOURCE_EXT`). The walker
 lists them in `coverage.files.unsupported` and counts them per language in
@@ -272,12 +272,12 @@ vulnerabilities or full framework coverage."* Before trusting an empty findings 
 3. **Check `files.skipped_counts` and `files.skipped_code_dirs`.** Directories such as `build`,
    `dist`, `out`, `target`, `vendor` and `coverage` are skipped by policy, as are vendored and
    minified bundles. websec counts and discloses them. It does not analyze them. When one of those
-   six directories holds files with an analysable suffix, websec counts and lists them in
+   six directories holds files with an analyzable suffix, websec counts and lists them in
    `files.skipped_code_dirs` with a `skipped_directory_code` gap.
 4. **Check `routes.engine` in `FACTS.json`.** A regex fallback on a non-tier-1 stack usually means
    most endpoints were not discovered.
 
-Sometimes the tree contains source but none of it is analysable. Then
+Sometimes the tree contains source but none of it is analyzable. Then
 `coverage.files.no_analyzable_source` is `true`, and the console and report lead with **NO
 ANALYZABLE SOURCE**. By default the exit code is still `0`. To make CI fail instead, pass
 `--require-analyzed`:
@@ -287,7 +287,7 @@ websec run . --require-analyzed
 ```
 
 The run then exits `3` with gate verdict `no-analyzable-source`. This happens only when *no* file
-was analysable. A mixed repository, for example an Elixir service beside one JavaScript file,
+was analyzable. A mixed repository, for example an Elixir service beside one JavaScript file,
 completes normally and reports the Elixir files as a gap. Read the gaps. Do not rely on the exit
 code alone. For execution failures (scanner timeouts, read caps, a missing required scanner), use
 `--require-complete`. Exit codes are listed in the [CLI reference](cli.md).

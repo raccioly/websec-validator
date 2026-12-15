@@ -1,5 +1,5 @@
-"""#246 Apex is analysed in a Salesforce DX project and only there; #247 Java HMAC webhook
-verification is recognised; #248 Angular browser code gets no server-only rules."""
+"""#246 Apex is analyzed in a Salesforce DX project and only there; #247 Java HMAC webhook
+verification is recognized; #248 Angular browser code gets no server-only rules."""
 import unittest
 
 from _jvm_repo import TempRepo

@@ -1,6 +1,6 @@
 """OpenAPI contract analysis — shadow endpoints + spec hygiene.
 
-Two things, both static and both derived from artefacts websec already walks:
+Two things, both static and both derived from artifacts websec already walks:
 
   1. **Shadow / undocumented endpoints** — routes that exist in CODE but are absent from the OpenAPI
      spec. Akto and friends find these by diffing observed TRAFFIC against the spec; doing it from
@@ -16,7 +16,7 @@ DELIBERATELY NOT a 42Crunch-style precise 0-100 score. That number would have to
 regex-parsed YAML (websec ships zero runtime dependencies, so there's no YAML parser), and an
 authoritative-looking score computed from a partial parse invites exactly the false confidence this
 tool exists to prevent. A checklist that says what it checked — and admits when the parse was partial —
-is the honest artefact. JSON specs are parsed fully; YAML gets a bounded regex pass, clearly labelled.
+is the honest artifact. JSON specs are parsed fully; YAML gets a bounded regex pass, clearly labeled.
 """
 
 from __future__ import annotations
@@ -266,7 +266,7 @@ def render_md(res: dict, limit: int = 20) -> str:
 #      real file, the existing guard detection runs against actual code.
 #   2. `security:` on the operation — the contract's own auth declaration, used when (1) cannot be
 #      resolved.
-# When neither is available the caller must treat the route as NOT ANALYSED rather than unguarded.
+# When neither is available the caller must treat the route as NOT Analyzed rather than unguarded.
 _YAML_OPERATION_ID = re.compile(r"^\s*operationId\s*:\s*['\"]?([\w.\-/]+)['\"]?\s*$")
 _YAML_SECURITY_KEY = re.compile(r"^\s*security\s*:\s*(\[\s*\])?\s*$")
 

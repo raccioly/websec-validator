@@ -1,7 +1,7 @@
 """#227: generated copies and discovery probes must not turn a complete scan into a partial one.
 
 Three separate causes from one field report:
-  * Capacitor's `cap sync` copy of the web build was analysed as source and exhausted the
+  * Capacitor's `cap sync` copy of the web build was analyzed as source and exhausted the
     source-flow budget on a bundle;
   * a `.websec-ignore` path line hid that file's findings but not its analysis, and the gap did
     not say so;

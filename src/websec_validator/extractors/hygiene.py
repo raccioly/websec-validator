@@ -1,6 +1,6 @@
 """Driver for the source-hygiene leads (#261–#268). Hosted by `SurfaceExtractor`.
 
-Reads each analysable file at most once for these checks (the context caches file text), keeps a
+Reads each analyzable file at most once for these checks (the context caches file text), keeps a
 whole-tree index for the checks that need a second file (a singleton builder bean, a write route, an
 analytics tag, an audit-sink class) and the analysis scope for where a finding may be reported.
 """

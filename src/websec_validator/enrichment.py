@@ -112,7 +112,7 @@ def enrich_reachability(findings: list, target: "Path | str | None", excludes=()
         return {"analyzed": 0, "imported": 0, "declared_only": 0, "not_analyzed": 0}
     js_roots, py_roots = _import_roots(Path(target), excludes=excludes)
     # If we could not read ANY import from the tree (unreadable target, exotic layout, empty walk),
-    # we have no evidence either way. Claiming "no import found" would silently de-prioritise every
+    # we have no evidence either way. Claiming "no import found" would silently de-prioritize every
     # CVE — including CRITICAL/KEV ones — as "likely unreachable". Make no claim instead.
     if not js_roots and not py_roots:
         for f in sca:

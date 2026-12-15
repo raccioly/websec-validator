@@ -181,7 +181,7 @@ class ClientExposureExtractor(Extractor):
             # purpose is to be committed full of fake values for someone to copy and fill in. The
             # scanner-normalization pipeline already tiered these down; this extractor did not, so
             # `da2-xxxxxxxxxxxxxxxxxxxxxxxxxx` in `.env.example` was reported as a HIGH AppSync key
-            # while the same file's gitleaks hits were LOW. That is a precision bug, not a judgement
+            # while the same file's gitleaks hits were LOW. That is a precision bug, not a judgment
             # call (field report #5). Both signals are checked — the file's ROLE and the value's
             # SHAPE — because either one alone is enough to know this is not a credential.
             example_file = is_example_file(rel) or is_doc_or_example(rel)

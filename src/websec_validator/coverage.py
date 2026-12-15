@@ -83,7 +83,7 @@ def from_context(ctx, outcomes: dict) -> dict:
         gaps.append({"kind": "excluded_scope", "detail": "operator exclusions applied", "execution": False})
     if ctx.skip_counts:
         gaps.append({"kind": "walker_policy", "detail": "private, generated or disallowed files excluded from traversal", "execution": False})
-    # A pruned build/vendor/output directory that holds source is a hole in what was analysed. The
+    # A pruned build/vendor/output directory that holds source is a hole in what was analyzed. The
     # walker_policy line above says THAT something was skipped; this says WHAT, so a project whose
     # own code lives in `build/` or `out/` is never told "complete" in silence.
     skipped_code = list(getattr(ctx, "skipped_code_dirs", []) or [])
@@ -92,7 +92,7 @@ def from_context(ctx, outcomes: dict) -> dict:
                           for row in skipped_code[:10])
         more = ctx.skipped_code_dir_count - min(len(skipped_code), 10)
         gaps.append({"kind": "skipped_directory_code",
-                     "detail": f"{ctx.skipped_code_files} file(s) with an analysable suffix under "
+                     "detail": f"{ctx.skipped_code_files} file(s) with an analyzable suffix under "
                                f"{ctx.skipped_code_dir_count} skipped build/dependency/output "
                                f"director(ies) were never read: {shown}"
                                + (f" (+{more} more)" if more > 0 else "")
@@ -101,13 +101,13 @@ def from_context(ctx, outcomes: dict) -> dict:
                                + ". If one holds your own source, scan it as its own target",
                      "execution": False})
     # `--only` entries that selected nothing. FACTS `analysis_scope.missed` already lists them, but
-    # coverage is what consumers gate and render on; a requested path never analysed must show
+    # coverage is what consumers gate and render on; a requested path never analyzed must show
     # there too. A scope LIMIT, not an execution failure: nothing failed to run.
     missed = list(getattr(ctx, "scope_missed", []) or [])
     if missed:
         shown = ", ".join(missed[:10]) + (f" (+{len(missed) - 10} more)" if len(missed) > 10 else "")
         gaps.append({"kind": "scope_missed",
-                     "detail": f"{len(missed)} requested --only path(s) selected no analysable file and "
+                     "detail": f"{len(missed)} requested --only path(s) selected no analyzable file and "
                                f"were never analyzed: {shown}. Their absence from the findings is "
                                "NOT a clean result",
                      "execution": False})
@@ -130,7 +130,7 @@ def from_context(ctx, outcomes: dict) -> dict:
                   "glob_truncated": list(ctx.glob_truncated), "excludes": list(ctx.excludes),
                   "include_fixtures": ctx.include_fixtures,
                   "unanalyzed_languages": unanalyzed,
-                  # The headline distinction: source was present, none of it could be analysed.
+                  # The headline distinction: source was present, none of it could be analyzed.
                   # Machine-readable so a consumer never has to parse the rendered banner.
                   "no_analyzable_source": bool(ctx.files_seen and not len(ctx.code_files)
                                                and (unanalyzed or ctx.unsupported_files)),
@@ -213,7 +213,7 @@ def add_optional_rules(facts: dict) -> None:
 def add_source_flow(facts: dict, ignore_patterns: list | None = None) -> None:
     """#194: name the files whose bounded source-flow analysis stopped at a budget.
 
-    A budget limit means that file was not fully analysed, so — exactly like an oversized file —
+    A budget limit means that file was not fully analyzed, so — exactly like an oversized file —
     it stays an execution gap (the extractor gap already records that). What changes is that the
     gap names the files and the reason instead of a bare "surface", so an operator can act on it.
     """
@@ -239,9 +239,9 @@ def add_source_flow(facts: dict, ignore_patterns: list | None = None) -> None:
             named = "; ".join(f"{len(files)} under .websec-ignore line '{pattern}'" for pattern, files in hidden.items())
             note = (f". Of these, {named}: that line hides findings but does not remove files from "
                     "analysis. If those files are generated or duplicated, pass the same pattern to "
-                    "--exclude so they are not analysed")
+                    "--exclude so they are not analyzed")
         add_gap(facts, "source_flow_limit",
-                f"{len(rows)} file(s) not fully analysed by source-flow: {'; '.join(rows[:8])}{more}{note}")
+                f"{len(rows)} file(s) not fully analyzed by source-flow: {'; '.join(rows[:8])}{more}{note}")
 
 
 def add_routes(facts: dict) -> None:
@@ -355,13 +355,13 @@ def add_scanners(facts: dict, detected: dict, results: list, unified: dict | Non
             # #193/#196: a per-file parse limitation (Semgrep PartialParsing on valid bash, a
             # Checkov framework that could not parse one in-scope file) is visible scope loss for
             # that file, NOT a failed scanner — the run is complete and every other file was
-            # analysed. A real scanner failure is still an `error` outcome above.
+            # analyzed. A real scanner failure is still an `error` outcome above.
             limited = rule_details.get("file_limitations") or []
             if chosen and outcome in {"completed", "partial"} and limited:
                 paths = [row.get("path", "?") for row in limited]
                 more = f" (+{len(paths) - 8} more)" if len(paths) > 8 else ""
                 add_gap(facts, "scanner_file_limits",
-                        f"{key}: {len(paths)} file(s) not fully analysed — {', '.join(paths[:8])}{more}",
+                        f"{key}: {len(paths)} file(s) not fully analyzed — {', '.join(paths[:8])}{more}",
                         execution=False)
         cov["scanners"][key] = {"installed": key in installed, "runnable": runnable,
                                  "selected": chosen, "ran": result is not None, "outcome": outcome,
@@ -477,7 +477,7 @@ def render_md(facts: dict) -> str:
                      f"{named}. An empty findings list here means NOT CHECKED, not secure.")
     elif scope_empty:
         lines.append(f"> **This scan analyzed nothing.** None of the {scope['requested']} `--only` path(s) "
-                     "selected an analysable file (see the `scope_missed` gap). An empty findings list "
+                     "selected an analyzable file (see the `scope_missed` gap). An empty findings list "
                      "here means NOT CHECKED, not secure.")
     elif counts.get("unanalyzed_languages"):
         langs = counts["unanalyzed_languages"]

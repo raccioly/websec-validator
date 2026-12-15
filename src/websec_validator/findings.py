@@ -249,7 +249,7 @@ REMEDIATION = {
     "xss": "Never build HTML from an unescaped user-influenced value. Prefer textContent / framework "
            "auto-escaping; if you must render HTML, sanitize with DOMPurify (browser) or bleach (Python) "
            "against a strict allow-list, keep server templates auto-escaped (drop `|safe`/`mark_safe`/"
-           "`Markup`/`autoescape false`), and add a nonce-based strict CSP as defence-in-depth so an "
+           "`Markup`/`autoescape false`), and add a nonce-based strict CSP as defense-in-depth so an "
            "injected script can't execute even if a sink is missed.",
     "proxy-escape": "Reject any catch-all segment that is `.`/`..` or contains an encoded slash/dot before building "
                     "the upstream URL; better, assemble it with `new URL` and assert the normalized pathname still "
@@ -348,7 +348,7 @@ REMEDIATION = {
                     "fallback. Verify against the live document response (a static scan can't see the CDN layer).",
     "csrf": "For cookie/session-authenticated state-changing routes, require an anti-CSRF token (double-submit or "
             "synchronizer pattern — csurf/csrf-csrf/@fastify/csrf, Django/Rails built-in) AND set session cookies "
-            "`SameSite=Lax`/`Strict`. SameSite alone is defence-in-depth, not a complete control (older browsers, "
+            "`SameSite=Lax`/`Strict`. SameSite alone is defense-in-depth, not a complete control (older browsers, "
             "top-level GET side-effects, subdomain attacks) — keep the token. Bearer-token-only APIs are exempt.",
     "subresource-integrity": "Pin the external resource to an exact version and add a Subresource-Integrity "
                              "`integrity=` hash + `crossorigin`, or self-host it, and constrain it with a CSP so a "
@@ -374,7 +374,7 @@ REMEDIATION = {
                    "the dashboard. With a Supabase anon key in the client, RLS is the ONLY control between any "
                    "visitor and every tenant's rows — verify it's actually on (dashboard or SQL) for each table.",
     "entitlement-revocation-bypass": "Don't grant on a truthy verify result alone — inspect the purchase/"
-                                     "subscription object and reject refunded/chargebacked/disputed/cancelled/"
+                                     "subscription object and reject refunded/chargebacked/disputed/canceled/"
                                      "ended/expired states before granting. Cache the verified status and flip it "
                                      "from the provider's refund/dispute webhook so revocation is near-instant.",
     "missing-usage-cap": "Enforce a per-principal usage cap: track distinct devices/seats/activations per license "
@@ -390,7 +390,7 @@ REMEDIATION = {
                             "runtime prompts over broad static grants.",
     "extension-message-trust": "Validate the sender/origin on every runtime.onMessage / window 'message' handler "
                               "(check sender.id / event.origin against an allowlist), set an explicit target origin "
-                              "on postMessage (never '*'), and minimise `world:\"MAIN\"` content scripts that expose "
+                              "on postMessage (never '*'), and minimize `world:\"MAIN\"` content scripts that expose "
                               "privileged page-world APIs.",
     "agent-config-hidden-unicode": "Strip the invisible/bidi code point — no rules/config file needs one. Render "
                                    "agent-instruction files with a bidi-aware viewer in review, and add a CI check "
@@ -542,7 +542,7 @@ def load_acknowledgements(repo_root: Path, *, include_cwd: bool = False, context
 #                      * a pattern matching a directory hides everything beneath it;
 #                      * globs use fnmatch over each component-aligned sub-path, so `*.js`
 #                        matches `src/file.js:13`.
-#   bare word        anything else. It has no exact meaning, so it keeps the LEGACY behaviour:
+#   bare word        anything else. It has no exact meaning, so it keeps the LEGACY behavior:
 #                    a case-insensitive substring of the category, location or title.
 # The legacy rule (substring, or fnmatch over the raw location) still applies to every line in
 # this release, so nothing suppressed before is silently un-suppressed. A finding hidden ONLY by

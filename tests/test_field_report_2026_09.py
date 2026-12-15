@@ -72,7 +72,7 @@ class ExitCodeContractTests(unittest.TestCase):
     def test_no_shipped_text_still_claims_two_means_incomplete(self):
         """The contract is stated in argparse help, docs-canonical and the agent instructions, and
         those drifted: `--require-complete` still read "exit 2 when requested checks cannot
-        complete" in the released 0.17.0 wheel. Documentation that contradicts behaviour is worse
+        complete" in the released 0.17.0 wheel. Documentation that contradicts behavior is worse
         than none, because a CI author will believe it — so the claim is pinned here."""
         import re
         sources = {
@@ -87,7 +87,7 @@ class ExitCodeContractTests(unittest.TestCase):
         for name, text in sources.items():
             for line in text.splitlines():
                 if line.lstrip().startswith("#") or line.lstrip().startswith("//"):
-                    continue          # comments may describe the pre-0.17.0 behaviour as history
+                    continue          # comments may describe the pre-0.17.0 behavior as history
                 with self.subTest(source=name):
                     self.assertIsNone(stale.search(line),
                                       f"{name} still says exit 2 means incomplete: {line.strip()[:110]}")
@@ -199,7 +199,7 @@ class HistoryProvenanceTests(unittest.TestCase):
             self.assertIn("rotate", raw[0]["title"].lower())
 
     def test_present_file_is_labelled_in_tree_true(self):
-        """Every gitleaks finding is labelled, not only the deleted ones — otherwise the reader
+        """Every gitleaks finding is labeled, not only the deleted ones — otherwise the reader
         still cannot tell which rows are about the working tree."""
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "gone").mkdir()
@@ -362,7 +362,7 @@ class RuleLevelGapTests(unittest.TestCase):
         self.assertEqual(scanners._report_details("semgrep", self._doc())["errors"], [])
 
     def test_an_unclassifiable_error_still_fails_loud(self):
-        """A diagnostic shape we do not recognise must never read as a clean scan."""
+        """A diagnostic shape we do not recognize must never read as a clean scan."""
         details = scanners._report_details("semgrep", {"errors": [{"message": "timeout"}]})
         self.assertTrue(details["errors"])
 

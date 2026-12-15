@@ -2,7 +2,7 @@
 
 A finding surfaced after forty merges is a backlog item; the same finding surfaced on the edit that
 caused it is a retry. This pins the properties that make that true: it sees UNCOMMITTED work, it is
-fast, it writes nothing, and it never reports 'clean' for something it did not analyse.
+fast, it writes nothing, and it never reports 'clean' for something it did not analyze.
 """
 import contextlib
 import io
@@ -149,7 +149,7 @@ class GateTests(unittest.TestCase):
     def test_failed_git_status_is_not_reported_as_a_clean_tree(self):
         # `git status` failing left paths empty with source="working-tree", which is
         # exactly what a genuinely clean tree returns. The gate then passed having
-        # analysed nothing — a silent pass inside the agent loop.
+        # analyzed nothing — a silent pass inside the agent loop.
         real = gate._git
 
         def flaky(repo, *args):
@@ -161,7 +161,7 @@ class GateTests(unittest.TestCase):
         self.assertIn("git status", discovered["note"])
 
     def test_unavailable_scope_exits_2_rather_than_passing(self):
-        # A harness must not read "the gate could not determine what to analyse" as a pass.
+        # A harness must not read "the gate could not determine what to analyze" as a pass.
         real = gate._git
 
         def flaky(repo, *args):

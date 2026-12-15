@@ -340,7 +340,7 @@ def record_candidate(record: dict, *, detector_revision: str = "",
     """Store an operator feedback record as a pending candidate. Changes no probability.
 
     Returns the stored candidate (with its `candidate_id`), or None when the record is not a
-    labelling claim about an existing finding. Re-reporting the same finding does not duplicate.
+    labeling claim about an existing finding. Re-reporting the same finding does not duplicate.
     """
     if not isinstance(record, dict):
         return None
@@ -551,7 +551,7 @@ def samples_from_dynamic(dynamic: dict) -> list:
 # ---- claimspec `calibration` writer (additive: the internal table shape above is unchanged) ----
 # claimspec is the Guard-family shared spec (testguard `spec/`). Its `calibration` kind carries the
 # same honesty fields this table does — corpus, caveat, limitation, evidence status, min-n floor,
-# backoff tier and a labelled fallback — under different names. This writer is the translation.
+# backoff tier and a labeled fallback — under different names. This writer is the translation.
 CLAIMSPEC_SCHEMA_VERSION = 1
 CLAIMSPEC_MEASURES = "finding-real"            # P(a reported finding of this class is a real vulnerability)
 CLAIMSPEC_BUCKET_BY = "attackClass|confidence"  # `by_class_label` keys are `class|LABEL`

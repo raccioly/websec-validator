@@ -159,7 +159,7 @@ def agent_hook_status(project_dir, settings_path=None) -> dict:
 
 
 def read_bypasses(repo, limit: int = 50) -> dict:
-    """Honoured WEBSEC_SKIP_HOOK bypasses recorded by the installed hook."""
+    """Honored WEBSEC_SKIP_HOOK bypasses recorded by the installed hook."""
     out: dict = {"records": [], "count": 0,
                  "limitation": ("cannot observe --no-verify, an uninstalled hook or a deleted hook; "
                                 "an empty list is not evidence that no bypass occurred")}

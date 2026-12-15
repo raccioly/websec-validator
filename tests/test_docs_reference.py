@@ -194,7 +194,7 @@ class LanguageMatrixTests(unittest.TestCase):
         self.assertEqual(missing, [], f"docs/reference/languages.md does not name these {what}: {missing}")
 
     def test_analysed_languages_are_listed(self):
-        self._assert_named(set(profiles._LANG.values()), "analysed languages (profiles._LANG)")
+        self._assert_named(set(profiles._LANG.values()), "analyzed languages (profiles._LANG)")
 
     def test_named_profiles_are_listed(self):
         self._assert_named({spec[0] for spec in profiles._SPECS}, "named profiles (profiles._SPECS)")

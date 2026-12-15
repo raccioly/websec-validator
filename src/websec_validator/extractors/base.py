@@ -41,12 +41,12 @@ CODE_EXT = _SHARED_CODE_EXT
 # As a NAME rule it pruned every `security/` directory in every scanned project — commonly where
 # auth middleware, CSRF and permission code lives — while the run still reported complete. The
 # specific thing it guarded against (this tool's own output, including staged probe scripts that
-# would match detectors as if they were application code) is now recognised by CONTENT, whatever
+# would match detectors as if they were application code) is now recognized by CONTENT, whatever
 # the directory is called: see `is_websec_output_dir`.
 #
 # Plain-word SKIP_DIRS names that real projects also use for their OWN source. They stay skipped
 # (they are overwhelmingly build output or third-party trees), but a skipped one that holds files
-# with an analysable suffix is counted and disclosed as a coverage gap — never a silent hole.
+# with an analyzable suffix is counted and disclosed as a coverage gap — never a silent hole.
 # Dot-directories and dependency trees (node_modules, site-packages, venv) are unambiguous and are
 # not probed; `.local` is private and is never enumerated at all.
 PROBED_SKIP_DIRS = {"build", "dist", "out", "target", "vendor", "coverage"}
@@ -125,11 +125,11 @@ UNANALYZED_SOURCE_EXT = {
     # templating that can hold server-side logic
     ".erb", ".haml", ".slim", ".twig", ".hbs", ".ejs", ".pug", ".mustache", ".liquid", ".blade",
 }
-# Every suffix the walker recognises as program source, whether or not it can analyse it.
+# Every suffix the walker recognizes as program source, whether or not it can analyze it.
 SOURCE_EXT = CODE_EXT | UNANALYZED_SOURCE_EXT
 
 # Human-readable language for an unanalysed suffix, so a coverage gap can say "elixir" rather than
-# ".ex". Only covers UNANALYZED_SOURCE_EXT; analysable languages are named by profiles._LANG.
+# ".ex". Only covers UNANALYZED_SOURCE_EXT; analyzable languages are named by profiles._LANG.
 UNANALYZED_LANG = {
     ".scala": "scala", ".clj": "clojure", ".cljs": "clojure", ".cljc": "clojure",
     ".groovy": "groovy", ".gradle": "groovy", ".ex": "elixir", ".exs": "elixir",
@@ -192,7 +192,7 @@ def is_vendored_asset(path: Path) -> bool:
     """True for a third-party library or a minified bundle — not the operator's own source.
 
     Filename first (free), content only for the extensions where vendoring actually happens, and
-    only a bounded prefix. Any read error answers False: a file we cannot classify is analysed,
+    only a bounded prefix. Any read error answers False: a file we cannot classify is analyzed,
     because skipping on uncertainty would hide real code.
     """
     suffix = path.suffix.lower()
@@ -210,7 +210,7 @@ def is_vendored_asset(path: Path) -> bool:
         return True
     # A long line alone is not minification: `tests/test_remaining_control_scope` builds a real
     # source file padded with 25,000 SPACES, and an oversized scope like that must still be
-    # analysed. Minified output is DENSE — that is what minifying does. Measured non-whitespace
+    # analyzed. Minified output is DENSE — that is what minifying does. Measured non-whitespace
     # density: minified bundles 0.97, ordinary source 0.84, the whitespace-padded case 0.007. So
     # the long line must itself be dense before the file counts as generated.
     # Every line counts, including one the prefix cut short: truncation can only stop us proving a
@@ -226,11 +226,11 @@ def is_vendored_asset(path: Path) -> bool:
 def is_websec_output_dir(path: Path) -> bool:
     """True for a directory this tool wrote: a run store (`latest` -> `runs/<id>`) or one run.
 
-    The narrow replacement for the old `security` name rule. Recognised by what `websec run` itself
+    The narrow replacement for the old `security` name rule. Recognized by what `websec run` itself
     writes, so `--out security`, `--out reports` and the default `websec-out` are all covered, while
     a project's own `security/` package is not. A run directory holds `FACTS.json` and
     `coverage.json` side by side; a run store holds a `runs/` directory and the `latest` symlink
-    `_publish_run` points into it. Any error answers False: when in doubt, analyse.
+    `_publish_run` points into it. Any error answers False: when in doubt, analyze.
     """
     try:
         if (path / "FACTS.json").is_file() and (path / "coverage.json").is_file():
@@ -245,9 +245,9 @@ def is_websec_output_dir(path: Path) -> bool:
 
 # Capacitor's `npx cap sync` copies the built web app into each native project. Those copies are
 # generated duplicates of a web build the scan already covers through its source, exactly like
-# `dist/`: they cannot be fixed in place, and analysing them spends the source-flow budget on
-# bundles (#227). Recognised by the fixed paths Capacitor writes AND a Capacitor config at the
-# repository root, so an unrelated `ios/App/App/public/` in another kind of project is analysed.
+# `dist/`: they cannot be fixed in place, and analyzing them spends the source-flow budget on
+# bundles (#227). Recognized by the fixed paths Capacitor writes AND a Capacitor config at the
+# repository root, so an unrelated `ios/App/App/public/` in another kind of project is analyzed.
 CAPACITOR_WEB_COPIES = ("ios/App/App/public", "android/app/src/main/assets/public")
 _CAPACITOR_CONFIGS = ("capacitor.config.json", "capacitor.config.ts", "capacitor.config.js",
                       "capacitor.config.mjs", "capacitor.config.cjs")
@@ -367,7 +367,7 @@ def is_script_file(rel: str) -> bool:
     return bool(_SCRIPT_FILE.search(role_path(rel)))
 
 
-# Browser frameworks recognised by CONTENT, not by directory name (#248): Angular keeps views under
+# Browser frameworks recognized by CONTENT, not by directory name (#248): Angular keeps views under
 # pages/, features/, views/ or directly in src/app/, so `components/` alone missed them and the file
 # got server-only rules (proxy-escape, xxe). A module that imports Angular's browser packages is
 # browser code — unless it is the SSR entry (platform-server / @angular/ssr / an HTTP server import).
@@ -433,7 +433,7 @@ class RepoContext:
         self._extension_manifests: list[Path] | None = None
         self.skipped_files: list[dict] = []
         self.skip_counts: dict[str, int] = {}
-        # Analysable-suffix files under directories the walker pruned (see PROBED_SKIP_DIRS).
+        # Analyzable-suffix files under directories the walker pruned (see PROBED_SKIP_DIRS).
         self.skipped_code_dirs: list[dict] = []
         self.skipped_code_files = 0
         self.skipped_code_dir_count = 0
@@ -462,7 +462,7 @@ class RepoContext:
         self.all_code_files: list[Path] = []
         self.scope: set[str] | None = None
         # Scope entries SPELLED as a directory (trailing `/`). Path() drops the slash, so it is
-        # remembered here; an entry naming an existing directory is recognised in _apply_scope.
+        # remembered here; an entry naming an existing directory is recognized in _apply_scope.
         self._scope_dirs_spelled: set[str] = set()
         if only:
             # Path() already drops a leading "./". `.lstrip("./")` used to follow it, and lstrip
@@ -612,13 +612,13 @@ class RepoContext:
                     self.dialect_files.setdefault(dialect, []).append(path)
                     continue
                 if dialect in UNANALYZED_DIALECTS:
-                    # AMPscript/SSJS is server-side code in an `.html` file: not analysable HTML.
+                    # AMPscript/SSJS is server-side code in an `.html` file: not analyzable HTML.
                     self.unsupported_files.append(self.rel(path))
                     self.unsupported_dialects[self.rel(path)] = dialect
                     continue
                 if suffix in CODE_EXT:
                     # A vendored library or minified bundle is not the operator's source and cannot
-                    # be fixed by them; analysing it buries the findings that can. Counted as a
+                    # be fixed by them; analyzing it buries the findings that can. Counted as a
                     # walker-policy skip so the exclusion is disclosed, never silent.
                     if is_vendored_asset(path):
                         self._skip(path, "vendored_asset")
@@ -628,7 +628,7 @@ class RepoContext:
                     else:
                         self.code_files.append(path)
                 elif suffix in APEX_SUFFIXES and is_apex_source(self.root, self.rel(path), self._apex_context):
-                    # #246: Salesforce Apex is analysed by the salesforce-apex profile. Outside a
+                    # #246: Salesforce Apex is analyzed by the salesforce-apex profile. Outside a
                     # Salesforce DX context `.cls` is a LaTeX class and stays out of the inventory.
                     if len(self.code_files) >= MAX_FILES:
                         self.truncated = True
@@ -638,11 +638,11 @@ class RepoContext:
                     self.unsupported_files.append(self.rel(path))
 
     def _probe_skipped_code(self, directory: Path) -> None:
-        """Count (never read) analysable-suffix files under a directory the walker pruned.
+        """Count (never read) analyzable-suffix files under a directory the walker pruned.
 
         A skipped `build/` or `vendor/` is usually exactly what its name says, but when it holds
         source the skip is a coverage hole, and the run must say so rather than read complete.
-        Bounded per directory and per walk; does not follow symlinks, honours operator exclusions,
+        Bounded per directory and per walk; does not follow symlinks, honors operator exclusions,
         prunes nested SKIP_DIRS (a `dist/node_modules` is third-party either way) and never enters
         `.local`. Names are counted, contents are never opened.
         """
@@ -702,7 +702,7 @@ class RepoContext:
         below it. Directory matching is on whole path components — `src` selects `src/a.py`, never
         `src2/a.py` — and only over files the walker already selected, so a directory entry can
         never reach into a skipped, excluded, private or out-of-root tree. `--only src` used to be
-        compared as a file name, matched nothing, and the run analysed nothing.
+        compared as a file name, matched nothing, and the run analyzed nothing.
         """
         self.all_code_files = list(self.code_files)
         if self.scope is None:
@@ -891,7 +891,7 @@ class RepoContext:
         return content_text
 
     def iter_code(self):
-        """Yield (path, relpath, text) for every selected code file (honours the analysis scope)."""
+        """Yield (path, relpath, text) for every selected code file (honors the analysis scope)."""
         for path in self.code_files:
             yield path, self.rel(path), self.text(path)
 

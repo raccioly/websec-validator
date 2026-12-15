@@ -8,7 +8,7 @@ Two consumers:
   * bot_triage.yml  — decides whether a freshly opened PR is a known-noise duplicate (`dup_key`,
                       `is_known_noise`)
 
-Design stance: the default is HOLD. Every rule here is an allowlist; anything unrecognised falls
+Design stance: the default is HOLD. Every rule here is an allowlist; anything unrecognized falls
 through to a human. For a repo whose tests ARE the detection contract, a wrongly-merged PR is much
 more expensive than a wrongly-held one.
 """
@@ -74,7 +74,7 @@ def dup_key(filenames) -> frozenset:
 
 
 def is_known_noise(filenames) -> str | None:
-    """Recognise PR classes that are reliably re-generated noise. Returns a reason, or None."""
+    """Recognize PR classes that are reliably re-generated noise. Returns a reason, or None."""
     sig = significant(filenames)
     if sig == frozenset({"tests/test_hooks.py"}):
         return (

@@ -2,8 +2,9 @@
 
 Initial phase: 2026-09-12. Final fourth-phase record updated: 2026-09-14.
 Base commit: `2f75cc607eec972c550584694cc05fc2dca40012`.
-This document retains immutable local validation checkpoints. Release preparation now targets
-0.14.0 on `codex/security-expansion-release`. Verify release publication separately.
+This document retains immutable local validation checkpoints from the 0.14.0 release preparation
+(2026-09), which ran on `codex/security-expansion-release`. 0.14.0 has since shipped; for the current
+release see [CHANGELOG.md](../../CHANGELOG.md).
 These validation records imply no deployment, installed hook or background monitor.
 
 ## 0.14.0 pre-release wheel validation — 2026-09-14
@@ -19,7 +20,7 @@ The eight adoption tests were repeated successfully (1.343s). The full source ma
 from the earlier 0.13.0 checkpoint. This local validation installed no dependencies and performed no
 remote publication. The release workflow must verify GitHub release/PyPI publication.
 
-### Current 0.14.0 corpus proof
+### 0.14.0 corpus proof (as of 2026-09-14)
 
 The [sanitized two-mode proof record](public-proof-0.14.0.json) verifies the same wheel hash above
 and the same three pinned corpus revisions, with detector revision

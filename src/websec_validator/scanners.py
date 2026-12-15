@@ -46,7 +46,7 @@ class Scanner:
     # the operator's business, and we would rather run and report a gap than refuse to run.
     min_version: tuple = ()
     version_note: str = ""
-    # Target precondition beyond language: (target) -> True when the tool can analyse it. A tool
+    # Target precondition beyond language: (target) -> True when the tool can analyze it. A tool
     # selected for a target it refuses exits non-zero, which reads as an execution gap on every run
     # of an otherwise healthy repo. None = any target in the scanner's languages.
     applies: object = None
@@ -131,7 +131,7 @@ def _annotate_history_only_secrets(raw: list, target: Path | None) -> int:
     for f in raw:
         if f.get("tool") != "gitleaks" or f.get("category") != "secret":
             continue
-        # EVERY gitleaks finding is labelled with where it lives, not only the history-only ones.
+        # EVERY gitleaks finding is labeled with where it lives, not only the history-only ones.
         # Previously a history-mode hit on a file that still exists carried no marker at all, and a
         # hit on a DELETED file was flagged only by appending prose to the title — so a reader
         # scanning a table of 22 HIGHs had no column that said "these are commit-graph blobs, not
@@ -1456,9 +1456,9 @@ def _semgrep_rule_errors(doc: dict) -> list:
 
 
 # Semgrep's per-TARGET parse diagnostics (semgrep_output_v1 `error_type`). Semgrep exits 0 for these
-# unless `--strict` (which websec never passes): the file is skipped or partially analysed and every
+# unless `--strict` (which websec never passes): the file is skipped or partially analyzed and every
 # other file is scanned normally. Deliberately narrow — "AST builder error", "Internal matching
-# error" and anything unrecognised stay scanner-level errors.
+# error" and anything unrecognized stay scanner-level errors.
 _SEMGREP_FILE_PARSE = {"PartialParsing": "partial_parse", "Syntax error": "parse_failed",
                        "Lexical error": "parse_failed", "Other syntax error": "parse_failed"}
 
@@ -1476,7 +1476,7 @@ def _out_of_scope(path: str, target=None, excludes=None) -> bool:
 
 def _file_limitation(details: dict, path: str, reason: str, native_type: str, target=None,
                      framework: str = "", message: str = "") -> None:
-    """Record ONE in-scope input the scanner did not (fully) analyse while the scanner itself ran.
+    """Record ONE in-scope input the scanner did not (fully) analyze while the scanner itself ran.
 
     This is a per-file coverage limitation, not a scanner failure: the scanner's results for every
     other file are valid, and this file's own analysis is missing (parse_failed) or partial

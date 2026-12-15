@@ -261,7 +261,7 @@ still `error`, read `scanners.semgrep.report_details.errors` and run
 ### `source_flow_limit` on an ordinary JS module
 
 **Symptom.** The run is incomplete with an `extractor` gap `surface` and, since 0.22.0, a
-`source_flow_limit` gap such as `1 file(s) not fully analysed by source-flow: src/app.js
+`source_flow_limit` gap such as `1 file(s) not fully analyzed by source-flow: src/app.js
 (assigned_flow: LimitReached: JS assignment expression budget exceeded)`. The same rows are in
 `FACTS.json` → `surface.assigned_flow.errors`.
 

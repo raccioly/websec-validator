@@ -1,7 +1,7 @@
 """Salesforce Apex — direct-syntax checks for the `salesforce-apex` profile (#246).
 
 Apex was walked past in silence: `.cls`/`.trigger` were neither read nor listed as unanalysed, so a
-Salesforce project reported COMPLETED. Files are recognised as Apex only in a Salesforce DX context
+Salesforce project reported COMPLETED. Files are recognized as Apex only in a Salesforce DX context
 (`sfdx-project.json` above them, a `force-app/` path, or a `-meta.xml` sibling), because `.cls` is
 also a LaTeX class file.
 

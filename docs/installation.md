@@ -11,7 +11,7 @@ For the fastest path to a first result, see the [Quickstart](quickstart.md).
 
 | Requirement | Detail |
 |---|---|
-| Python | **3.11 or newer** (`requires-python = ">=3.11"` in [`pyproject.toml`](../pyproject.toml)). CI runs the suite on 3.11, 3.12 and 3.13. |
+| Python | **3.11 or newer** (`requires-python = ">=3.11"` in [`pyproject.toml`](../pyproject.toml)). CI runs the suite on 3.11, 3.12, 3.13 and 3.14. |
 | Runtime Python dependencies | None. The package is stdlib-only; external tools are run as subprocesses when present, never imported. |
 | Git | Optional for a plain `websec run`. Used by `--diff`, `websec gate`, `websec hooks`, the Gitleaks history pass and installs from a Git URL. |
 | OS | CI runs on Linux (Ubuntu). macOS is a common development platform (the README and install hints assume Homebrew). See [Windows](#windows) for what is known and what is not. |
@@ -340,7 +340,7 @@ the installed engine. A pre-push gate with a missing runtime blocks the push.
    | `~/.cache/websec-validator/` | Release-check cache (`release.json`) and your local calibration overlay (`calibration-local.json`). Overridable with `WEBSEC_UPDATE_HOME` and `WEBSEC_CALIBRATION_HOME`. |
    | `~/.cache/websec/` | Threat-intelligence snapshots from `websec intel refresh` (or `$XDG_CACHE_HOME/websec`, or `WEBSEC_ENRICH_DIR`). |
    | `~/.cache/websec-corpus/` | Corpus clones from `websec proof` / `websec calibrate`. |
-   | `.git/websec-guardrail/` | Records of honoured `WEBSEC_SKIP_HOOK` bypasses. |
+   | `.git/websec-guardrail/` | Records of honored `WEBSEC_SKIP_HOOK` bypasses. |
 
 ## Windows
 

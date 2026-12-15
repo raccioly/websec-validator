@@ -112,7 +112,7 @@ installer surfaces and runner metadata. All four hosted adoption jobs passed in
 [run 36825412497](https://github.com/raccioly/websec-validator/actions/runs/36825412497) at
 `eaac95e3f0f383d96d89a5b0ca96ba3a90d1c54b`; all five required CI checks passed at the same head.
 This is controlled local-repository evidence, not an arbitrary fork or
-consumer schedule deployment. The packaged 0.21.0 analysis engine is unchanged.
+consumer schedule deployment. That evidence was taken with the 0.21.0 analysis engine.
 
 ## Container policy and reviewed downloads
 

@@ -29,7 +29,7 @@ _TOOL_URI = "https://github.com/raccioly/websec-validator"
 
 # ledger severity → SARIF result level (SARIF has only error/warning/note/none).
 _SARIF_LEVEL = {"CRITICAL": "error", "HIGH": "error", "MEDIUM": "warning", "LOW": "note", "INFO": "none"}
-# …and a numeric security-severity (GitHub uses it to sort + colour the Security tab). CVSS-ish 0-10.
+# …and a numeric security-severity (GitHub uses it to sort + color the Security tab). CVSS-ish 0-10.
 _SECURITY_SEVERITY = {"CRITICAL": "9.5", "HIGH": "8.0", "MEDIUM": "5.5", "LOW": "3.0", "INFO": "0.0"}
 
 # A location string is a real file path (→ SARIF physicalLocation) vs. a prose placeholder like

@@ -8,10 +8,10 @@ tells for the patterns that actually shipped as bugs:
   - LLM01 Prompt injection — UNTRUSTED retrieved/tool/web content concatenated into a model prompt
     with no sanitizer/fence (indirect injection), esp. when the prompt is told to render a supplied
     URL "verbatim".
-  - LLM02 Insecure output handling — model TEXT parsed into an executable structure (JSON.parse of
+  - LLM05 Improper output handling (LLM02 in the 2023 list) — model TEXT parsed into an executable structure (JSON.parse of
     the completion → tool dispatch; a `tool_calls`/`tool_use` regex over model prose) so injected
     text becomes tool execution.
-  - LLM06/08 Excessive agency — a state-changing tool (send/email/delete/exec/transfer/spend)
+  - LLM06 Excessive agency — a state-changing tool (send/email/delete/exec/transfer/spend)
     executed inside an agent loop with model-chosen args and no human-confirmation gate.
   - LLM10 Unbounded consumption — an LLM call with no output-token cap (and no timeout) → cost /
     latency amplification, worst on an unauthenticated endpoint.

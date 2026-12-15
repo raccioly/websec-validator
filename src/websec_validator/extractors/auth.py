@@ -272,7 +272,7 @@ def _scheme_confidence(primary: str, *, jwt_strong: int, jwt: int, reliable: boo
     elif primary == "api-key":
         level, basis = "low", "api-key header/variable name only"
     else:
-        level, basis = "low", "no auth mechanism recognised"
+        level, basis = "low", "no auth mechanism recognized"
     if not reliable and level != "low":
         level, basis = "low", basis + "; no HTTP route mapped"
     return level, basis

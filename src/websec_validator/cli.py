@@ -410,7 +410,7 @@ def _route_count_md(rt: dict) -> str:
 def _auth_scheme_md(auth: dict, rt: dict) -> str:
     """The auth scheme as the evidence supports it. A `low`-confidence scheme (a name-only JWT mention,
     an api-key read off variable names, no mapped route) or one inferred while route discovery is
-    flagged incomplete (`routes.coverage_warning`) is labelled an unverified inference — the block
+    flagged incomplete (`routes.coverage_warning`) is labeled an unverified inference — the block
     primes every agent session, and a wrong auth model stated as fact misleads every one (#195)."""
     scheme = auth.get("scheme", "?")
     others = [s.split(" ", 1)[0] for s in auth.get("schemes_detected", []) if s != scheme][:3]
@@ -1181,7 +1181,7 @@ def cmd_gate(args) -> int:
         paths, scope_source = discovered["paths"], discovered["source"]
         scope_truncated = discovered.get("truncated", False)
         if _gate.scope_undetermined(discovered):
-            # Not a pass: the gate could not determine what to analyse, so it never answered the
+            # Not a pass: the gate could not determine what to analyze, so it never answered the
             # question. This is the INCOMPLETE class (the check did not run), not the usage class
             # (the invocation was fine) — so it is 3 under the split contract, where it used to
             # share 2 with genuine argument errors.
@@ -1224,7 +1224,7 @@ def cmd_gate(args) -> int:
                             excludes=getattr(args, "exclude", None), scope_truncated=scope_truncated)
 
     # --fail-on-missed is applied HERE, not inside verdict(): `verdict` answers "are there blocking
-    # findings in what was analysed", and a path that was never analysed produced no finding to
+    # findings in what was analyzed", and a path that was never analyzed produced no finding to
     # judge. Folding it in would conflate "found nothing" with "looked at nothing" inside the very
     # function whose job is to keep them apart. The JSON `passed` value stays the verdict's.
     if getattr(args, "format", "text") == "json":
@@ -1296,7 +1296,7 @@ def cmd_capabilities(args) -> int:
     from . import fixprompt as _fixprompt
     # The disposition policy ships here rather than only in code so it can be read, quoted and
     # ARGUED WITH: a consumer who disagrees that a class is agent-fixable can see the exact rule
-    # and the verification that justified it, instead of inferring it from behaviour.
+    # and the verification that justified it, instead of inferring it from behavior.
     _emit_json_result({**capabilities(), "disposition_policy": _fixprompt.disposition_catalog()})
     return 0
 
@@ -1694,7 +1694,7 @@ def cmd_calibrate(args) -> int:
     # --claimspec: export the calibration the runtime actually uses (shipped table + your local
     # overlay, merged) as a claimspec v1 `calibration` document — the Guard-family shared format,
     # so another tool can read websec's P(real) table with its caveat, floor, backoff and
-    # labelled fallback intact. Additive: the internal calibration.json shape is unchanged.
+    # labeled fallback intact. Additive: the internal calibration.json shape is unchanged.
     if getattr(args, "claimspec", None):
         table = calibration.load()
         if not table:
@@ -1980,7 +1980,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="print the exact names --network WOULD send and make zero requests")
     r.add_argument("--only", action="append", metavar="PATH",
                    help="narrow ANALYSIS to these files or directories, repo-relative (repeatable); a "
-                        "directory selects every analysable file below it. Unlike --diff, "
+                        "directory selects every analyzable file below it. Unlike --diff, "
                         "which filters the report, this changes what is read and matched: ~13x faster "
                         "on a 320-file repo. The tree is still walked in full, so stack detection, "
                         "ignore policy and fixture classification are unchanged, and files are "
@@ -1988,7 +1988,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "MISSED, not as a clean result.")
     r.add_argument("--actor", metavar="WHO",
                    help="record who initiated this run (or $WEBSEC_ACTOR). SELF-ASSERTED: stored under "
-                        "attribution.declared and labelled as not verified — a value the runner can set "
+                        "attribution.declared and labeled as not verified — a value the runner can set "
                         "to any string is a label, not audit evidence.")
     r.add_argument("--application-id", help="stable application identity for repair verification (default: target path)")
     r.add_argument("--build-id", help="reviewed build identity (default: analyzed input digest)")

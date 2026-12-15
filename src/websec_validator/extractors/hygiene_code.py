@@ -9,7 +9,7 @@ placeholder with a non-empty default (#268).
 
 Each detector is a bounded, deterministic pass over comment-stripped source. They report REVIEW LEADS
 with an honest confidence, never a proof: a lead names the file, the line and the evidence that
-fired it, and each one carries the negative the rule honours (a `clone()`, an `else` that throws, a
+fired it, and each one carries the negative the rule honors (a `clone()`, an `else` that throws, a
 re-check of the resolved host, a startup assertion) so the known-safe spelling does not fire.
 
 Hosted by `SurfaceExtractor` (no new registered extractor), routed to the ledger as `hygiene`

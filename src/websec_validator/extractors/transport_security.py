@@ -72,7 +72,7 @@ NEXT_HEADERS_FN = re.compile(r"async\s+headers\s*\(|\bheaders\s*\(\s*\)\s*\{|key
 NEXT_CSP = re.compile(r"Content-Security-Policy", re.I)
 NEXT_XFO = re.compile(r"X-Frame-Options|frame-ancestors", re.I)
 
-# Clickjacking defence — X-Frame-Options OR a CSP `frame-ancestors` directive OR helmet's frameguard.
+# Clickjacking defense — X-Frame-Options OR a CSP `frame-ancestors` directive OR helmet's frameguard.
 # Framework-agnostic baseline (parallels CSP/HSTS): if a web surface sets NEITHER, the app is framable
 # and vulnerable to UI-redress. `frame-ancestors` is the modern control, XFO the legacy fallback.
 CLICKJACK_GUARD = re.compile(r"X-Frame-Options|frame-ancestors|frameguard\b|frameGuard\b|xFrameOptions", re.I)
@@ -594,7 +594,7 @@ class TransportSecurityExtractor(Extractor):
         # Next.js-config check above is stricter/per-config; this catches Express/Flask/Django/etc.
         if html_surface and not clickjack_guard:
             findings.append({"severity": "LOW", "kind": "no-clickjacking-protection", "attack_class": "clickjacking",
-                             "detail": "No clickjacking defence found (no X-Frame-Options and no CSP `frame-ancestors`). "
+                             "detail": "No clickjacking defense found (no X-Frame-Options and no CSP `frame-ancestors`). "
                              "The app can be framed by any origin and used for UI-redress / clickjacking. Send "
                              "`X-Frame-Options: DENY` (or SAMEORIGIN) AND `frame-ancestors 'none'`/`'self'` in the CSP on "
                              "every HTML response at the edge. VERIFY against the live document response (a static scan "

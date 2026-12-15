@@ -1,8 +1,8 @@
 # websec-validator
 
-> **Translation notice:** English is authoritative. Translated from websec-validator v0.21.1 — if this page and the [English original](../../../README.md) disagree, follow the English one.
+> **Translation notice:** English is authoritative. Translated from websec-validator v0.28.0 — if this page and the [English original](../../../README.md) disagree, follow the English one.
 >
-> **Aviso de tradução:** a versão em inglês é a oficial. Traduzido do websec-validator v0.21.1 — se esta página e o [original em inglês](../../../README.md) divergirem, siga o inglês.
+> **Aviso de tradução:** a versão em inglês é a oficial. Traduzido do websec-validator v0.28.0 — se esta página e o [original em inglês](../../../README.md) divergirem, siga o inglês.
 
 [English](../../../README.md) · **Português (Brasil)** · [Español](../es/README.md) · [简体中文](../zh-CN/README.md)
 
@@ -121,7 +121,7 @@ A execução também grava SBOMs, uma tabela da superfície de ataque, o escopo 
 | Suporte | Linguagens |
 |---|---|
 | **Análise profunda, ciente do framework** — Django, Flask, FastAPI, Connexion, Express, Fastify, Next.js, tRPC, Supabase Edge, AWS SAM… | Python, JavaScript, TypeScript |
-| **Verificações nomeadas de sinks** — sintaxe direta de comandos/consultas (além de rotas literais de Spring e ASP.NET) | Java, C#, Go, Ruby, PHP |
+| **Verificações nomeadas de sinks** — sintaxe direta de comandos/consultas (além de rotas literais de Spring e ASP.NET) | Java, C#, Go, Ruby, PHP, Salesforce Apex e metadados, MuleSoft |
 | **Apenas verificações de configuração ou manuais** — reportadas como lacuna `thin_language_coverage` | Kotlin/Android, Swift e Objective-C/iOS, Rust, C/C++ |
 | **Reconhecidas, não analisadas** — reportadas como lacuna de cobertura, nunca como limpas | Elixir, Scala, Clojure, Erlang, Perl, Lua, Dart, shell, templates do lado do servidor e outras |
 
@@ -145,8 +145,9 @@ As páginas abaixo estão em inglês.
 
 O [changelog](../../../CHANGELOG.md) registra o que cada versão mudou.
 O [Upgrading](../../upgrade.md) indexa as notas de migração: 0.14.0 (schema 2.0), a separação de códigos de saída
-da 0.17.0 (`2` = erro de uso, `3` = execução incompleta) e 0.22.0 (códigos de saída aplicados em todo lugar, escopo de
-`--diff`/`gate` em subdiretórios, correspondência de caminhos do `.websec-ignore`). As lacunas não resolvidas e seus
+da 0.17.0 (`2` = erro de uso, `3` = execução incompleta), a 0.22.0 (códigos de saída aplicados em todo lugar, escopo de
+`--diff`/`gate` em subdiretórios, correspondência de caminhos do `.websec-ignore`) e a 0.28.0 (`websec init --claimspec`
+removido). As lacunas não resolvidas e seus
 testes de aceitação ficam na
 [especificação do trabalho restante](../../../specs/001-continuous-security-improvement/spec.md).
 

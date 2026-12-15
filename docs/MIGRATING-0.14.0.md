@@ -38,6 +38,11 @@ run directory and does not replace that pointer. A completed run that contains f
 
 ## Interpret exit codes and analyzer selection
 
+> [!WARNING]
+> This section describes exit codes **before 0.17.0**. Since 0.17.0, `2` means a usage or
+> configuration error only, and an incomplete run exits `3`. Use the table in
+> [upgrade.md](upgrade.md#the-0170-exit-code-change) for current behavior.
+
 - **0:** the requested command completed under its configured gate. Inspect the scope and the uncertainty.
 - **1:** the requested findings policy failed on a completed security run.
 - **2:** the input was invalid, or the requested execution was incomplete under a completeness/severity gate.

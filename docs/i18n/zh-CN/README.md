@@ -1,8 +1,8 @@
 # websec-validator
 
-> **Translation notice:** English is authoritative. Translated from websec-validator v0.21.1 — if this page and the [English original](../../../README.md) disagree, follow the English one.
+> **Translation notice:** English is authoritative. Translated from websec-validator v0.28.0 — if this page and the [English original](../../../README.md) disagree, follow the English one.
 >
-> **翻译说明：** 以英文版为准。本文译自 websec-validator v0.21.1 —— 如果本页与[英文原文](../../../README.md)不一致，请以英文版为准。
+> **翻译说明：** 以英文版为准。本文译自 websec-validator v0.28.0 —— 如果本页与[英文原文](../../../README.md)不一致，请以英文版为准。
 
 [English](../../../README.md) · [Português (Brasil)](../pt-BR/README.md) · [Español](../es/README.md) · **简体中文**
 
@@ -116,7 +116,7 @@ websec mcp                             # 通过 stdio 为任意 MCP 客户端提
 | 支持程度 | 语言 |
 |---|---|
 | **深度的、感知框架的分析** —— Django、Flask、FastAPI、Connexion、Express、Fastify、Next.js、tRPC、Supabase Edge、AWS SAM…… | Python、JavaScript、TypeScript |
-| **具名 sink 检查** —— 直接的命令/查询语法（外加字面量形式的 Spring 和 ASP.NET 路由） | Java、C#、Go、Ruby、PHP |
+| **具名 sink 检查** —— 直接的命令/查询语法（外加字面量形式的 Spring 和 ASP.NET 路由） | Java、C#、Go、Ruby、PHP、Salesforce Apex 与元数据、MuleSoft |
 | **仅配置检查或人工检查** —— 作为覆盖较薄的缺口报告 | Kotlin/Android、Swift 与 Objective-C/iOS、Rust、C/C++ |
 | **可识别，但不分析** —— 作为覆盖缺口报告，绝不报告为干净 | Elixir、Scala、Clojure、Erlang、Perl、Lua、Dart、shell、服务端模板等 |
 
@@ -139,7 +139,8 @@ websec mcp                             # 通过 stdio 为任意 MCP 客户端提
 ## 状态
 
 [changelog](../../../CHANGELOG.md) 记录了每个版本的变更；[Upgrading](../../upgrade.md) 汇总了迁移说明 ——
-0.14.0（schema 2.0）以及 0.17.0 对退出码的拆分（`2` = 用法错误，`3` = 运行未完成）。尚未解决的缺口及其验收测试见
+0.14.0（schema 2.0）、0.17.0 对退出码的拆分（`2` = 用法错误，`3` = 运行未完成）、0.22.0（退出码在所有地方一律生效、
+子目录下的 `--diff`/`gate` 范围、`.websec-ignore` 路径匹配）以及 0.28.0（移除了 `websec init --claimspec`）。尚未解决的缺口及其验收测试见
 [剩余工作规范](../../../specs/001-continuous-security-improvement/spec.md)。
 
 这些是有明确范围的审查工具：人工配置的 profile、未知路由、动态行为以及不受支持的语法仍然是局限所在。

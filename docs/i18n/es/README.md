@@ -1,8 +1,8 @@
 # websec-validator
 
-> **Translation notice:** English is authoritative. Translated from websec-validator v0.21.1 — if this page and the [English original](../../../README.md) disagree, follow the English one.
+> **Translation notice:** English is authoritative. Translated from websec-validator v0.28.0 — if this page and the [English original](../../../README.md) disagree, follow the English one.
 >
-> **Aviso de traducción:** la versión en inglés es la oficial. Traducido de websec-validator v0.21.1 — si esta página y el [original en inglés](../../../README.md) no coinciden, sigue la versión en inglés.
+> **Aviso de traducción:** la versión en inglés es la oficial. Traducido de websec-validator v0.28.0 — si esta página y el [original en inglés](../../../README.md) no coinciden, sigue la versión en inglés.
 
 [English](../../../README.md) · [Português (Brasil)](../pt-BR/README.md) · **Español** · [简体中文](../zh-CN/README.md)
 
@@ -124,7 +124,7 @@ La ejecución también escribe SBOMs, una tabla de la superficie de ataque, el a
 | Soporte | Lenguajes |
 |---|---|
 | **Análisis profundo y consciente del framework** — Django, Flask, FastAPI, Connexion, Express, Fastify, Next.js, tRPC, Supabase Edge, AWS SAM… | Python, JavaScript, TypeScript |
-| **Verificaciones de sinks con nombre** — sintaxis directa de comandos/consultas (además de rutas literales de Spring y ASP.NET) | Java, C#, Go, Ruby, PHP |
+| **Verificaciones de sinks con nombre** — sintaxis directa de comandos/consultas (además de rutas literales de Spring y ASP.NET) | Java, C#, Go, Ruby, PHP, Salesforce Apex y metadatos, MuleSoft |
 | **Solo verificaciones de configuración o manuales** — se reportan como una brecha `thin_language_coverage` | Kotlin/Android, Swift y Objective-C/iOS, Rust, C/C++ |
 | **Reconocidos, no analizados** — se reportan como brecha de cobertura, nunca como limpios | Elixir, Scala, Clojure, Erlang, Perl, Lua, Dart, shell, plantillas del lado del servidor y más |
 
@@ -148,8 +148,9 @@ Las páginas enlazadas abajo están en inglés.
 
 El [changelog](../../../CHANGELOG.md) registra qué cambió en cada versión.
 [Upgrading](../../upgrade.md) indexa las notas de migración: 0.14.0 (schema 2.0), la separación de códigos de salida
-de la 0.17.0 (`2` = error de uso, `3` = ejecución incompleta) y la 0.22.0 (códigos de salida aplicados en todas
-partes, alcance de `--diff`/`gate` en subdirectorios, coincidencia de rutas de `.websec-ignore`). Las brechas sin
+de la 0.17.0 (`2` = error de uso, `3` = ejecución incompleta), la 0.22.0 (códigos de salida aplicados en todas
+partes, alcance de `--diff`/`gate` en subdirectorios, coincidencia de rutas de `.websec-ignore`) y la 0.28.0
+(se eliminó `websec init --claimspec`). Las brechas sin
 resolver y sus pruebas de aceptación están en la
 [especificación del trabajo pendiente](../../../specs/001-continuous-security-improvement/spec.md).
 

@@ -2,7 +2,7 @@
 
 <!-- docguard:version 0.9.0 -->
 <!-- docguard:status approved -->
-<!-- docguard:last-reviewed 2026-10-01 -->
+<!-- docguard:last-reviewed 2026-12-15 -->
 <!-- docguard:owner @raccioly -->
 <!-- docguard:quality negation-load off — a security model is correctly stated as invariants (MUST NOT, never, read-only, out-of-scope); negation is the right register for safety guarantees. -->
 
@@ -31,7 +31,7 @@ explicitly invoke the gated dynamic phase against a TEST target you control.
 The core CLI has no end-user accounts. The optional MCP HTTP transport authorizes filesystem
 recon and is therefore a separate security boundary. It binds only to loopback, requires
 `WEBSEC_MCP_TOKEN` bearer authentication, validates Host/Origin, and restricts requests to configured
-`--allow-root` directories (default: startup directory). Root selection pins canonical path and
+`--allow-root` directories (required; without one the server refuses to start). Root selection pins canonical path and
 filesystem identity through request dispatch and context creation. Request framing, body limits,
 bounded workers, and an absolute receive deadline constrain malformed or slow clients. When workers
 are exhausted, rejection sends 503 immediately and half-closes the response, then discards at most
@@ -82,7 +82,7 @@ blocking-read overshoot; DNS resolution is not an absolute cancellation guarante
 
 Only numeric stable `major.minor.patch` releases with a non-yanked artifact are compared. This is
 advisory registry metadata, not package verification, proof of publication propagation, compatibility
-resolution or verification of a local source tree. Cache data is unauthenticated and always labelled
+resolution or verification of a local source tree. Cache data is unauthenticated and always labeled
 as a previous observation, stale after 24 hours. Invalid metadata or failed checks never gate a scan.
 No request or metadata value can trigger an install, downgrade, plugin refresh or revision switch.
 The AI must obtain separate approval for an upgrade using the operator's selected installation.

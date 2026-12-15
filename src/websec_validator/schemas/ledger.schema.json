@@ -71,7 +71,7 @@
         },
         "ci": {
           "type": "object",
-          "description": "Tier 1 \u2014 injected by a recognised CI runner; corroborable against the forge."
+          "description": "Tier 1 \u2014 injected by a recognized CI runner; corroborable against the forge."
         },
         "declared": {
           "type": "object",

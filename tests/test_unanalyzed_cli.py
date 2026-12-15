@@ -86,7 +86,7 @@ class RequireAnalyzedTests(_Run):
         (self.repo / "app.py").write_text("import os\n")
         (self.repo / "worker.ex").write_text(ELIXIR)
         code, _ = self.run_cli("--require-analyzed")
-        self.assertEqual(code, 0, "python was analysed; this is a partial limit, not a blank scan")
+        self.assertEqual(code, 0, "python was analyzed; this is a partial limit, not a blank scan")
 
     def test_require_analyzed_is_recorded_in_the_ledger_gate_block(self):
         (self.repo / "app.py").write_text("import os\n")
