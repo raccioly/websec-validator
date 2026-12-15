@@ -267,14 +267,9 @@ jq '.acknowledgement_history[] | {fingerprint, state, expires, reason}' \
   websec-out/latest/findings-ledger.json
 ```
 
-To export reviewed acknowledgements for an auditor as a claimspec v1 `ignore` document:
-
-```bash
-websec init --claimspec websec-acks.json     # or `-` for stdout
-```
-
-Path and category lines carry no reason. So websec omits and counts them. It does not export them
-with an invented reason. The command prints whether the export is the complete policy.
+The claimspec `ignore` export (`websec init --claimspec`) was removed in 0.28.0. claimspec v1 no
+longer has an `ignore` kind for finding suppressions, so every exported file was invalid. For an
+auditor, use `.websec-ignore` itself and the `acknowledgement_history` above.
 
 ### Where suppressed findings go
 

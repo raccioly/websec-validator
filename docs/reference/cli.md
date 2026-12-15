@@ -228,10 +228,10 @@ websec run . --network-dry-run
 ## `websec init`
 
 Create a starting `.websec-ignore` for this repository from the test, fixture, seed and vendor
-directories that exist in it. Or export its reviewed acknowledgements.
+directories that exist in it.
 
 ```text
-websec init [target] [--dry-run] [--force] [--ledger findings-ledger.json] [--claimspec PATH]
+websec init [target] [--dry-run] [--force] [--ledger findings-ledger.json]
 ```
 
 **Positional:** `target`, the repository directory (default `.`).
@@ -241,7 +241,7 @@ websec init [target] [--dry-run] [--force] [--ledger findings-ledger.json] [--cl
 | `--dry-run` | off | Print the proposed `.websec-ignore` without writing it. |
 | `--force` | off | Replace an existing `.websec-ignore`. Without it an existing file is never overwritten, because it may hold reviewed `fingerprint:` acknowledgements. |
 | `--ledger PATH` | `<target>/websec-out/latest/findings-ledger.json`, then `./websec-out/latest/findings-ledger.json` | A prior run's findings ledger for this target, read only. Secret findings in a proposed directory become fingerprint acknowledgements instead of a glob (see below). A default-location ledger recorded for a different target is ignored; an explicit `--ledger` that is unreadable, not a ledger, or for a different target exits `2`. |
-| `--claimspec PATH` | none | Instead of scaffolding, export the reviewed `fingerprint:` acknowledgements already in `.websec-ignore` as a claimspec v1 `ignore` document. `-` writes to stdout. Path and category patterns and acknowledgements without a usable reason or expiry are omitted and reported on stderr, so the export is never mistaken for the whole policy. |
+| `--claimspec PATH` | — | Removed in 0.28.0. It now exits `2` with an explanation: claimspec v1 has no `ignore` kind for finding suppressions. |
 
 `init` prints every proposal with its file count before it writes anything. Since 0.22.0:
 
@@ -260,15 +260,15 @@ websec init [target] [--dry-run] [--force] [--ledger findings-ledger.json] [--cl
 
 `init` never runs scanners. The file grammar is in [configuration.md](configuration.md#websec-ignore).
 
-**Network:** none. **Files written:** `<target>/.websec-ignore`, or the `--claimspec` file.
-**Exit codes:** `0` written, dry run, or exported; `2` when the file exists without `--force`,
-cannot be written, or an explicit `--ledger` is not a readable findings ledger for this target.
+**Network:** none. **Files written:** `<target>/.websec-ignore`.
+**Exit codes:** `0` written or dry run; `2` when the file exists without `--force`, cannot be
+written, an explicit `--ledger` is not a readable findings ledger for this target, or `--claimspec`
+is given.
 
 ```bash
 websec init --dry-run
 websec init ./my-app
 websec init --dry-run --ledger websec-out/runs/<run-id>/findings-ledger.json
-websec init --claimspec -
 ```
 
 ## `websec baseline`

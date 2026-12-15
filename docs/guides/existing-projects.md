@@ -369,12 +369,8 @@ on these rules up front:
     websec-out/latest/findings-ledger.json
   ```
 
-  To hand reviewed acknowledgements to an auditor, export them as a claimspec `ignore` document.
-  Path and category lines carry no reason, so they are counted as omitted rather than exported:
-
-  ```bash
-  websec init --claimspec websec-acks.json
-  ```
+  To show reviewed acknowledgements to an auditor, give them `.websec-ignore` and the
+  `acknowledgement_history` above. The claimspec export (`init --claimspec`) was removed in 0.28.0.
 
 - **Refresh threat intelligence deliberately.** websec reads EPSS and CISA KEV data from a local
   cache. Refreshing is an explicit network action that sends no project data. Reassessing an

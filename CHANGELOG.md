@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Removed
+
+- **BREAKING: `websec init --claimspec` (claimspec `ignore` export).** TestGuard 0.19.0 removed the `fingerprint` kind from the claimspec v1 `ignore` schema, and the spec now says that an ignore entry never excuses a known finding. Every document websec wrote has been rejected since then. The claimspec `baseline` kind has no reason or expiry, so nothing can hold a reviewed acknowledgement without loss. The flag now exits `2` with an explanation. `findings.to_claimspec_ignore()` and its round-trip tests are removed. Acknowledgements stay in `.websec-ignore`. The claimspec `calibration` export (`websec calibrate --claimspec`) is unchanged.
+
 ## [0.27.1] — 2026-12-15
 
 ### Fixed

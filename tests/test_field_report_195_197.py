@@ -395,16 +395,26 @@ class InitScopeAcknowledgementTests(unittest.TestCase):
             self.assertEqual(entry["mode"], "acknowledge")
             self.assertEqual([a["fingerprint"] for a in entry["acks"]], ["9ff8da3937b6b5f4"])
 
-    def test_placeholder_reason_satisfies_the_parser_and_claimspec(self):
+    def test_placeholder_reason_satisfies_the_parser(self):
         self.assertNotIn("#", init_scope.ACK_REASON)
-        self.assertGreaterEqual(len(init_scope.ACK_REASON), findings.CLAIMSPEC_REASON_MIN)
         with tempfile.TemporaryDirectory() as tmp:
             root = self._repo(tmp)
             proposal = init_scope.propose(root, ledger=self._ledger(
                 root, [_secret("tests/fixtures/users.ts", "9ff8da3937b6b5f4")]), today=TODAY)
             init_scope.write(root, proposal)
-            doc, report = findings.to_claimspec_ignore(root)
-            self.assertEqual(report["omitted_acknowledgements"], [])
+            acks = findings.load_acknowledgements(root, today=TODAY)
+            self.assertEqual(acks.records["9ff8da3937b6b5f4"]["reason"].split(" (")[0], init_scope.ACK_REASON)
+
+    def test_removed_claimspec_export_refuses_and_writes_nothing(self):
+        """0.28.0: claimspec v1 has no `ignore` kind for finding suppressions, so the flag refuses."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._repo(tmp)
+            dest = Path(tmp) / "acks.json"
+            code, out, err = _main(["init", str(root), "--claimspec", str(dest)])
+            self.assertEqual(code, 2)
+            self.assertIn("removed in 0.28.0", err)
+            self.assertFalse(dest.exists())
+            self.assertFalse((root / ".websec-ignore").exists())
 
     def test_new_secret_in_the_directory_still_gates(self):
         """The field-note outcome: acknowledged fixtures stop gating, a new secret there does not."""

@@ -43,8 +43,8 @@ IGNORE_NAME = ".websec-ignore"
 # Said on every ACTIVE proposed glob: the header's advice is easy to skim past, the line is not.
 GLOB_WARNING = ("also suppresses FUTURE findings here, including real secrets; "
                 "prefer fingerprint: acks")
-# Placeholder reason for a proposed acknowledgement. It must satisfy the parser (a non-empty reason;
-# claimspec export needs >= 8 chars) while reading unmistakably as not-yet-reviewed.
+# Placeholder reason for a proposed acknowledgement. It must satisfy the parser (a non-empty reason,
+# no `#`) while reading unmistakably as not-yet-reviewed.
 ACK_REASON = "REVIEW: test/fixture credential, confirm it is fake or rotate it"
 ACK_DAYS = 90
 LEDGER_REL = Path("websec-out") / "latest" / "findings-ledger.json"
