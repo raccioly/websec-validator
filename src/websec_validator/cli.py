@@ -296,33 +296,15 @@ def cmd_init(args) -> int:
     said. Proposals are evidence-based and always printed before anything is written."""
     from . import init_scope
     target = _resolve_target(args.target)
-    # --claimspec: export the REVIEWED acknowledgements ALREADY in .websec-ignore as a claimspec v1
-    # `ignore` document (the Guard-family shared format). This reads policy instead of scaffolding
-    # it, so it short-circuits before any proposal is computed and never writes .websec-ignore.
+    # --claimspec (removed in 0.28.0): claimspec v1 dropped the `fingerprint` ignore kind in
+    # testguard 0.19.0 and now says a known finding is never excused by an ignore entry, so every
+    # document this wrote was rejected. Refuse clearly instead of failing as an unknown flag.
     if getattr(args, "claimspec", None):
-        doc, report = findings.to_claimspec_ignore(target)
-        payload = json.dumps(doc, indent=2, sort_keys=False) + "\n"
-        if args.claimspec == "-":
-            sys.stdout.write(payload)
-        else:
-            dest = Path(args.claimspec).expanduser().resolve()
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(payload, encoding="utf-8")
-            print(f"websec init --claimspec: wrote {dest} — {report['entries']} entr(y/ies)")
-        # The omissions are the whole point of reporting at all: a claimspec `ignore` document that
-        # silently dropped half the policy would read to an auditor as the complete one. They go to
-        # stderr so `--claimspec -` stays a clean pipe.
-        if not report["complete"]:
-            print("  NOT the complete suppression policy:", file=sys.stderr)
-            if report["omitted_patterns"]:
-                print(f"    {report['omitted_patterns']} path/category pattern(s) omitted — a bare "
-                      ".websec-ignore pattern carries\n      no reason, and claimspec requires one; "
-                      "inventing one would make an unreviewed\n      suppression read as reviewed.",
-                      file=sys.stderr)
-            for row in report["omitted_acknowledgements"]:
-                print(f"    acknowledgement {row['fingerprint']} omitted "
-                      f"({row['state']}): {row['why']}", file=sys.stderr)
-        return EXIT_OK
+        print("error: `websec init --claimspec` was removed in 0.28.0. The claimspec v1 `ignore` "
+              "format no longer\n  has a kind for finding suppressions, so the export could only "
+              "write invalid files.\n  Keep acknowledgements in .websec-ignore; nothing reads them "
+              "from a claimspec file.", file=sys.stderr)
+        return EXIT_USAGE
     # #197: a prior run's ledger (read only — init never scans) lets secrets in test directories be
     # acknowledged by fingerprint instead of hidden, with everything after them, by a directory glob.
     explicit = getattr(args, "ledger", None)
@@ -2039,9 +2021,8 @@ def build_parser() -> argparse.ArgumentParser:
     i.add_argument("--ledger", metavar="findings-ledger.json",
                    help="a prior run's ledger for this target (default: websec-out/latest/ under the "
                         "target, then the cwd); secret findings in test dirs become fingerprint acks")
-    i.add_argument("--claimspec", metavar="PATH",
-                   help="export the reviewed `fingerprint:` acknowledgements already in "
-                        ".websec-ignore as a claimspec v1 `ignore` document; `-` writes to stdout")
+    # Removed in 0.28.0; kept only so old scripts get a clear error from cmd_init.
+    i.add_argument("--claimspec", metavar="PATH", help=argparse.SUPPRESS)
     i.set_defaults(func=cmd_init)
 
     bl = sub.add_parser("baseline", help="manage committable compact baseline files")

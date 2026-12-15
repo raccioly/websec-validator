@@ -136,10 +136,8 @@ ledger **without** it (see [mcp.md](mcp.md#tools)).
 acknowledge, and the finding carries the reason. websec records an unreadable or out-of-scope file
 as a `review_policy` execution gap, so a gated run exits 3.
 
-**Export.** `websec init --claimspec PATH` writes the acknowledgements as a claimspec v1 `ignore`
-document. Path and category patterns have no reason field, so the export omits them. It also omits
-`malformed` and `missing-reason` entries (and reasons under 8 characters). The command reports every
-omission on stderr.
+**Export.** None. `websec init --claimspec` was removed in 0.28.0, because claimspec v1 has no
+`ignore` kind for finding suppressions.
 
 Triage workflow: [triage-and-suppression.md](../guides/triage-and-suppression.md).
 
