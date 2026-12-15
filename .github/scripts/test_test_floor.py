@@ -154,6 +154,27 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("allowed by Test-Removal", result.stdout)
 
+    def test_declared_removal_under_a_pull_request_merge_commit_is_allowed(self):
+        # actions/checkout tests a synthetic merge commit; the trailer is on the branch commit.
+        _git(self.root, "checkout", "-q", "-b", "feature")
+        (self.root / "tests" / "test_beta.py").unlink()
+        _commit(self.root, "drop obsolete suite\n\nTest-Removal: covered feature was removed\n")
+        _git(self.root, "checkout", "-q", "base")
+        (self.root / "unrelated.txt").write_text("x\n", encoding="utf-8")
+        _commit(self.root, "base moved on")
+        _git(self.root, "merge", "-q", "--no-ff", "-m", "Merge feature into base", "feature")
+        result = _run(self.root, "--base-ref", "HEAD^1")  # the base side of the merge
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("allowed by Test-Removal", result.stdout)
+
+    def test_trailer_on_a_base_commit_does_not_excuse_the_change(self):
+        (self.root / "notes.txt").write_text("x\n", encoding="utf-8")
+        _commit(self.root, "old\n\nTest-Removal: an earlier, unrelated removal\n")
+        _git(self.root, "branch", "-f", "base")
+        (self.root / "tests" / "test_beta.py").unlink()
+        _commit(self.root, "remove a suite")
+        self.assertIsNone(test_floor.removal_reason(self.root, "base"))
+
     def test_unimportable_head_fails_rather_than_reporting_a_tiny_count(self):
         (self.root / "tests" / "test_beta.py").write_text("import nope_xyz\n", encoding="utf-8")
         _commit(self.root, "break an import")

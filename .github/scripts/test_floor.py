@@ -121,8 +121,15 @@ def resolve_base(repo: Path, base_ref: str, head_ref: str = "HEAD") -> str | Non
     return None
 
 
-def removal_reason(repo: Path, ref: str = "HEAD") -> str | None:
-    result = subprocess.run(["git", "-C", str(repo), "log", "-1", "--format=%B", ref],
+def removal_reason(repo: Path, base: str | None = None, ref: str = "HEAD") -> str | None:
+    """The reason from a `Test-Removal:` trailer on the change, or None.
+
+    On a pull request, actions/checkout builds a synthetic merge commit, so HEAD's own message
+    is "Merge <head> into <base>" and never carries the author's trailer. With ``base`` given,
+    every non-merge commit in ``base..ref`` is read instead, newest first.
+    """
+    span = [f"{base}..{ref}", "--no-merges"] if base else ["-1", ref]
+    result = subprocess.run(["git", "-C", str(repo), "log", "--format=%B%x00", *span],
                             capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
     if result.returncode != 0:
         return None
@@ -178,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     if head >= base:
         return 0
 
-    reason = removal_reason(repo)
+    reason = removal_reason(repo, base_sha)
     if reason:
         print(f"::notice::test count dropped {base} -> {head}, allowed by Test-Removal: {reason}")
         return 0
