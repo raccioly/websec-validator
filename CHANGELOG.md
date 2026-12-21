@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.28.1] — 2026-12-21
+
 ### Changed
 
 - **Spec Kit adopted in full.** `.specify/` (templates, scripts and workflow for Claude Code and Codex) is now committed, with a project constitution in `.specify/memory/constitution.md`. Each of its rules names the committed source that already states it. New features start with `/speckit-specify`, `/speckit-plan` and `/speckit-tasks`. This changes how the repository is developed, not the CLI.
@@ -2280,7 +2282,8 @@ The initial public line. Highlights across 0.2.1–0.2.9:
 ### Fixed
 - Scanner-contamination and rate-limit fixes (agent-wallet dogfood).
 
-[Unreleased]: https://github.com/raccioly/websec-validator/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/raccioly/websec-validator/compare/v0.28.1...HEAD
+[0.28.1]: https://github.com/raccioly/websec-validator/compare/v0.28.0...v0.28.1
 [0.28.0]: https://github.com/raccioly/websec-validator/compare/v0.27.1...v0.28.0
 [0.27.1]: https://github.com/raccioly/websec-validator/compare/v0.27.0...v0.27.1
 [0.27.0]: https://github.com/raccioly/websec-validator/compare/v0.26.0...v0.27.0
