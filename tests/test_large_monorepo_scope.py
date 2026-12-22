@@ -162,6 +162,16 @@ class ReadBudgetTests(CliRepo):
         self.assertEqual(ledger["coverage"]["files"]["budget_advice"][0]["value"], "64M")
         self.assertEqual(code, 0)
 
+    def test_a_file_over_the_size_limit_is_named_and_can_be_excluded(self):
+        self.write("report/graph.html", "<p>x</p>\n" * 300_000)
+        self.write("src/a.js", "const a = 1\n")
+        code, text, _ledger = self.run_cli("--fail-on", "high", "--require-complete")
+        self.assertIn("over the size limit for one file and were not read: report/graph.html", text)
+        self.assertEqual(code, 3)
+        code, text, _ledger = self.run_cli("--fail-on", "high", "--require-complete", "--exclude", "report/graph.html")
+        self.assertNotIn("PARTIAL SCAN", text)
+        self.assertEqual(code, 0)
+
     def test_the_advised_value_completes_the_scan(self):
         self.write("src/a.js", SQLI)
         _code, text, ledger = self.run_cli("--max-source-bytes", "64M")

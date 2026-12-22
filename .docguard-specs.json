@@ -459,7 +459,7 @@
           {
             "requirementId": "FR-005",
             "file": "tests/test_large_monorepo_scope.py",
-            "line": 187
+            "line": 197
           },
           {
             "requirementId": "FR-006",
@@ -494,17 +494,17 @@
           {
             "requirementId": "FR-010",
             "file": "tests/test_large_monorepo_spring.py",
-            "line": 300
+            "line": 311
           },
           {
             "requirementId": "FR-011",
             "file": "tests/test_large_monorepo_scope.py",
-            "line": 223
+            "line": 233
           },
           {
             "requirementId": "FR-012",
             "file": "tests/test_large_monorepo_scope.py",
-            "line": 261
+            "line": 271
           },
           {
             "requirementId": "SC-003",

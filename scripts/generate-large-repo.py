@@ -25,7 +25,7 @@ WORDS = ("order invoice ledger account customer payment shipment catalog price s
          "region branch device session report audit event ticket plan usage meter batch route vendor").split()
 
 LIB_POM = """<project><modelVersion>4.0.0</modelVersion><groupId>com.acme</groupId>
-<artifactId>platform-security</artifactId><version>1</version><dependencies><dependency>
+<artifactId>shared-security</artifactId><version>1</version><dependencies><dependency>
 <groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency></dependencies></project>
 """
 LIB_CHAIN = """package com.acme.security;
@@ -35,9 +35,9 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 
 @AutoConfiguration
-public class PlatformSecurityAutoConfiguration {
+public class SharedSecurityAutoConfiguration {
     @Bean
-    SecurityFilterChain platformChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain sharedChain(HttpSecurity http) throws Exception {
         http.authorizeHttpRequests(auth -> auth
             .requestMatchers("/actuator/health").permitAll()
             .anyRequest().authenticated());
@@ -63,7 +63,7 @@ public class OpenSecurityConfig {{
 
 
 def service_pom(n: int) -> str:
-    dep = "" if n == BARE_SERVICE else ("<dependency><groupId>com.acme</groupId><artifactId>platform-security</artifactId>"
+    dep = "" if n == BARE_SERVICE else ("<dependency><groupId>com.acme</groupId><artifactId>shared-security</artifactId>"
                                         "<version>1</version></dependency>")
     if n == OPEN_SERVICE:
         dep = ("<dependency><groupId>org.springframework.boot</groupId>"
@@ -161,11 +161,11 @@ def build(dest: Path, scale: float) -> list[str]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    write("libs/platform-security/pom.xml", LIB_POM)
-    write("libs/platform-security/src/main/java/com/acme/security/PlatformSecurityAutoConfiguration.java", LIB_CHAIN)
-    write("libs/platform-security/src/main/resources/META-INF/spring/"
+    write("libs/shared-security/pom.xml", LIB_POM)
+    write("libs/shared-security/src/main/java/com/acme/security/SharedSecurityAutoConfiguration.java", LIB_CHAIN)
+    write("libs/shared-security/src/main/resources/META-INF/spring/"
           "org.springframework.boot.autoconfigure.AutoConfiguration.imports",
-          "com.acme.security.PlatformSecurityAutoConfiguration\n")
+          "com.acme.security.SharedSecurityAutoConfiguration\n")
     for n in range(SERVICES):
         base = f"services/svc-{n:02d}"
         java = f"{base}/src/main/java/com/acme/svc{n:02d}"

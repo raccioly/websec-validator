@@ -115,8 +115,10 @@ websec run . --diff "origin/$BASE_BRANCH" --only-changed --fail-on high --requir
 websec run . --baseline websec.baseline.json --fail-on high --require-complete --out websec-out
 ```
 
+Add `--baseline websec.baseline.json` to the pull request job too. Without it, an accepted finding in a changed file also fails the job.
+
 The daily job finds what the pull request job cannot: a changed guard that leaves a route in another file open, and checks about
-the whole repository. In the GitHub Action, use the inputs `diff` and `only-changed`, or `baseline`. How `--only`, `--diff` and
+the whole repository. For a pull request that changes a shared security library, run the full scan. In the GitHub Action, use the inputs `diff` and `only-changed`, or `baseline`. How `--only`, `--diff` and
 `--baseline` work together: [Large repositories](https://github.com/raccioly/websec-validator/blob/main/docs/guides/monorepo.md#ci-for-a-large-repository).
 
 ## What you get (`websec-out/`)

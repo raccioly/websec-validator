@@ -124,7 +124,7 @@ class ModuleGraphTests(SharedSecurity):
                 self.assertTrue(self.rows()["/api/orders"]["guarded"])
 
     def test_a_private_security_library_outside_the_repository_is_undecided(self):
-        self.service(extra=dep("platform-security-starter", group="com.acme.platform"))
+        self.service(extra=dep("shared-security-starter", group="com.acme.shared"))
         found = self.missing()
         self.assertEqual({f["confidence"] for f in found}, {"LOW"})
         self.assertIn("not in this repository", str(found[0]["evidence"]))
@@ -286,6 +286,17 @@ class UndecidedGroupTests(SharedSecurity):
         baseline.diff(ledger, baseline.Baseline(compact))
         open_route = next(f for f in ledger["findings"] if f["location"] == "/r1")
         self.assertEqual((open_route["severity"], open_route["baseline_state"]), ("HIGH", "changed"))
+
+    def test_a_route_is_compared_with_its_own_severity_and_not_with_the_worst_of_its_group(self):
+        self.many(12, extra='\n    @GetMapping("/read") public String read() { return ""; }')
+        compact = baseline.build_compact(baseline.annotate(build_ledger(self.facts(), None)))["entries"]
+        group = next(row for row in compact if row.get("members"))
+        self.assertEqual((group["severity"], sorted({row["severity"] for row in group["members"]})), ("MEDIUM", ["LOW", "MEDIUM"]))
+        self.chain("svc/", "OpenSecurity", decision="permitAll()", scope='.securityMatcher("/read")')
+        ledger = build_ledger(self.facts(), None)
+        baseline.diff(ledger, baseline.Baseline(compact))
+        route = next(f for f in ledger["findings"] if f["location"] == "/read")
+        self.assertEqual((route["severity"], route["baseline_state"]), ("MEDIUM", "changed"))
 
     def test_an_acknowledged_route_keeps_its_own_record(self):
         self.many(12)

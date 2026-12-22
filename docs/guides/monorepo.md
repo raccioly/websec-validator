@@ -164,6 +164,10 @@ websec run . --require-complete --out websec-out
 websec baseline write --from websec-out/latest/findings-ledger.json --out websec.baseline.json
 ```
 
+When the baseline is in the repository, add `--baseline websec.baseline.json` to the pull request job
+too. Then only new, changed and reopened findings in the changed files fail the job. Without a baseline, an
+accepted finding in a changed file also fails it.
+
 ### How the options work together
 
 | Options | Files analyzed | Findings reported | Time |
@@ -193,6 +197,9 @@ The daily job finds both. For a pull request that changes a shared security libr
 The output starts with `PARTIAL SCAN` when websec did not read all files. The message gives the exact
 option and value, for example `--max-source-bytes 704M`. Until you run it again, findings are missing,
 and routes whose guard was not read are undecided. The default limit is 512 MiB (64 MiB before 0.29.0).
+
+A file over 2 MB is not read, whatever the limit is. The message names it. With `--require-complete`,
+such a file fails each run, also a narrowed one. If the file is generated, exclude it: `--exclude report/graph.html`.
 
 If OWASP Noir is installed, it scans the whole tree in every run, also with `--only`. It is optional.
 

@@ -762,7 +762,7 @@ def _group_undecided(undecided: dict, suppressions, acknowledgements) -> list[di
             out += [finding for finding, _guard in grouped]
             continue
         members = sorted(({"method": f["method"], "path": f["location"], "file": f["file"],
-                           "fingerprint": fingerprint(f)} for f, _guard in grouped),
+                           "severity": f["severity"], "fingerprint": fingerprint(f)} for f, _guard in grouped),
                          key=lambda row: (row["path"], str(row["method"]), row["file"]))
         reasons = list(dict.fromkeys(guard.get("central_auth_note") or "Spring Security is a dependency but no filter-chain "
                                      "rule that covers these routes was resolved" for _f_, guard in grouped))

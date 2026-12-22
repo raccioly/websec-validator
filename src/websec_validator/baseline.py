@@ -138,7 +138,8 @@ def compact_entry(finding: dict, *, status: str | None = None) -> dict:
     if finding.get("kev") is True:
         entry["kev"] = True
     if finding.get("members"):
-        entry["members"] = [{"fingerprint": row["fingerprint"]} for row in finding["members"] if row.get("fingerprint")]
+        entry["members"] = [{key: row[key] for key in ("fingerprint", "severity") if row.get(key)}
+                            for row in finding["members"] if row.get("fingerprint")]
     return entry
 
 
@@ -290,11 +291,12 @@ def diff(ledger: dict, baseline_fps: set[str], *,
         if row.get("baseline_source_version", 1) < FINGERPRINT_VERSION:
             coarse_previous.setdefault(_coarse(row), []).append(fp)
     unresolved = []
-    group_of = {row.get("fingerprint"): fp for fp, record in records.items()
+    group_of = {row.get("fingerprint"): (fp, row) for fp, record in records.items()
                 for row in record.get("members") or [] if row.get("fingerprint")}
     for f in ledger.get("findings", []) or []:
         fp = f["fingerprint"]
         keys = [fp] + f.get("fingerprint_aliases", [])
+        member = None
         prior = fp if fp in baseline_fps and fp not in matched and fp not in getattr(baseline_fps, "ambiguous", set()) else None
         # V2 semantics take precedence. A coarse V1 alias must never override a changed sink ID.
         if prior is None:
@@ -325,7 +327,7 @@ def diff(ledger: dict, baseline_fps: set[str], *,
                 events.append({"fingerprint": fp, "event": "routes-grouped", "previous": known[0], "routes": len(known)})
         if prior is None and not f.get("members") and fp in group_of:
             # The group is now too small to stay one finding: routes were fixed, or `--only` selected a few.
-            prior = group_of[fp]
+            prior, member = group_of[fp]
             events.append({"fingerprint": fp, "event": "route-ungrouped", "previous": prior})
         if prior is not None and f.get("members"):
             # The group keeps its identity when a route joins it, so the new route must be looked for.
@@ -344,6 +346,9 @@ def diff(ledger: dict, baseline_fps: set[str], *,
         f["baseline_state"] = "unchanged"
         unchanged.append(f)
         previous = records.get(prior)
+        if previous and member:
+            # Compare with this route, not with the worst route of its group.
+            previous = {**previous, "severity": member.get("severity", "LOW"), "evidence": f.get("evidence")}
         if f.get("reopened_reason") or (previous and previous.get("status") == "acknowledged" and f.get("status") != "acknowledged"):
             f["baseline_state"] = "reopened"
             f.setdefault("reopened_reason", "previous acknowledgement is no longer active")

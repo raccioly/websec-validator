@@ -79,6 +79,11 @@ def warnings(facts: dict) -> list[str]:
         rows.append(f"PARTIAL SCAN: {len(unread)} file(s) were not read because the read budget was exhausted. "
                     "Findings in them are missing, and checks that need them are undecided."
                     + (f" Run again with {advice}" if advice else ""))
+    oversized = files.get("oversized") or []
+    if oversized:
+        shown = ", ".join(oversized[:3]) + (f" (+{len(oversized) - 3} more)" if len(oversized) > 3 else "")
+        rows.append(f"PARTIAL SCAN: {len(oversized)} file(s) are over the size limit for one file and were not read: {shown}. "
+                    "If a file is generated or is not your source, use --exclude with its path")
     if facts.get("files_truncated"):
         rows.append(f"PARTIAL SCAN: the tree has more files than one scan reads (cap {facts.get('file_cap', '?')} "
                     "code files). Use --exclude, or scan each part of the repository as its own target.")
