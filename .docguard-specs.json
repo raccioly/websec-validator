@@ -406,11 +406,11 @@
           },
           {
             "path": "specs/003-large-monorepo-scans/tasks.md",
-            "digest": "sha256:09300835152561af92a2671080e72ce8e97e455ed0348075397d9eb18c50a221"
+            "digest": "sha256:50618d8673059def786b5215d73726d1444ac9d17db2daf4041af75dec339e4e"
           }
         ],
         "taskCompletion": {
-          "checked": 15,
+          "checked": 16,
           "total": 17
         },
         "implementationEvidence": [
@@ -494,7 +494,7 @@
           {
             "requirementId": "FR-010",
             "file": "tests/test_large_monorepo_spring.py",
-            "line": 286
+            "line": 300
           },
           {
             "requirementId": "FR-011",

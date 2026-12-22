@@ -273,6 +273,20 @@ class UndecidedGroupTests(SharedSecurity):
             state = baseline.diff(build_ledger(self.facts(), None), baseline.Baseline(known))
             self.assertEqual(len([f for f in state["new"] if f.get("members")]), 1)
 
+    def test_a_route_that_leaves_a_known_group_is_known_unless_it_became_worse(self):
+        self.many(12)
+        compact = baseline.build_compact(baseline.annotate(build_ledger(self.facts(), None)))["entries"]
+        self.many(GROUP_UNDECIDED_FROM - 1)                       # most of the routes are gone
+        state = baseline.diff(build_ledger(self.facts(), None), baseline.Baseline(compact))
+        states = [f["baseline_state"] for f in state["unchanged"] if f["attack_class"] == "missing-auth"]
+        self.assertEqual(states, ["unchanged"] * (GROUP_UNDECIDED_FROM - 1))
+        self.assertFalse([f for f in state["new"] if f["attack_class"] == "missing-auth"])
+        self.chain("svc/", "OpenSecurity", decision="permitAll()", scope='.securityMatcher("/r1")')
+        ledger = build_ledger(self.facts(), None)
+        baseline.diff(ledger, baseline.Baseline(compact))
+        open_route = next(f for f in ledger["findings"] if f["location"] == "/r1")
+        self.assertEqual((open_route["severity"], open_route["baseline_state"]), ("HIGH", "changed"))
+
     def test_an_acknowledged_route_keeps_its_own_record(self):
         self.many(12)
         facts = self.facts()

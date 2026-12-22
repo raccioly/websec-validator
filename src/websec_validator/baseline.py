@@ -290,6 +290,8 @@ def diff(ledger: dict, baseline_fps: set[str], *,
         if row.get("baseline_source_version", 1) < FINGERPRINT_VERSION:
             coarse_previous.setdefault(_coarse(row), []).append(fp)
     unresolved = []
+    group_of = {row.get("fingerprint"): fp for fp, record in records.items()
+                for row in record.get("members") or [] if row.get("fingerprint")}
     for f in ledger.get("findings", []) or []:
         fp = f["fingerprint"]
         keys = [fp] + f.get("fingerprint_aliases", [])
@@ -321,6 +323,10 @@ def diff(ledger: dict, baseline_fps: set[str], *,
                 prior = known[0]
                 matched.update(known)
                 events.append({"fingerprint": fp, "event": "routes-grouped", "previous": known[0], "routes": len(known)})
+        if prior is None and not f.get("members") and fp in group_of:
+            # The group is now too small to stay one finding: routes were fixed, or `--only` selected a few.
+            prior = group_of[fp]
+            events.append({"fingerprint": fp, "event": "route-ungrouped", "previous": prior})
         if prior is not None and f.get("members"):
             # The group keeps its identity when a route joins it, so the new route must be looked for.
             known = {row.get("fingerprint") for row in (records.get(prior) or {}).get("members") or []} | set(baseline_fps)

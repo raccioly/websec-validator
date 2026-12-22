@@ -16,11 +16,10 @@ Large repositories. Migration: a full scan now reads up to 512 MiB of source (64
 
 ### Changed
 
-- **A large scan takes about one third of the time**, with the same results: a repeated read is checked with one `lstat`, and a search is skipped when the text cannot contain a match.
+- **A large scan takes about one quarter of the time**, with the same results: a repeated read is checked with one `lstat`, a search is skipped when the text cannot contain a match, and Noir runs at the same time as the other checks.
 - **The default source limit is 512 MiB** (64 MiB before) and the file limit is 50,000 (12,000 before). When a scan is still partial, the output starts with `PARTIAL SCAN` and the exact option and value that complete it.
 - **`--only` reports only findings of the selected files**, and counts the others in `outside_scope`. Guards, routes and "nowhere in the repository" checks still read the whole tree, so a narrowed run no longer reports a missing guard that is in an unselected file. `--baseline` with `--only` reports a finding outside the selection as not evaluated, and `websec baseline write` refuses the ledger of a narrowed run.
-- **Undecided Spring routes are one finding for each service** (`central-auth-unresolved`, LOW confidence, four routes or more). `members` lists each route. A route that is really open keeps its own finding. A baseline that already has all routes of a group keeps the group unchanged.
-
+- **Undecided Spring routes are one finding for each service** (`central-auth-unresolved`, LOW confidence, four routes or more). `members` lists each route. A route that is really open keeps its own finding. A baseline that already has all routes of a group keeps the group unchanged. A route that leaves a known group (`--only`, or because other routes were fixed) is also known.
 - **Spec Kit adopted in full.** `.specify/` (templates, scripts and workflow for Claude Code and Codex) is now committed, with a project constitution in `.specify/memory/constitution.md`. Each of its rules names the committed source that already states it. New features start with `/speckit-specify`, `/speckit-plan` and `/speckit-tasks`. This changes how the repository is developed, not the CLI.
 - **Spec traceability.** Tests that verify a spec requirement now say so with `@req`, and the code that implements spec 001 carries `@implements`, so DocGuard can follow each requirement to its evidence. A new test checks that the package declares no runtime dependencies and that runtime code imports only the standard library.
 

@@ -29,5 +29,5 @@
 ## Phase 5 - Documentation and proof
 
 - [x] T015 Document the large repository setup in the README, the guides and `action.yml` (FR-012)
-- [ ] T016 Compare old and new results on the reference repositories (SC-002)
+- [x] T016 Compare old and new results on the reference repositories (SC-002)
 - [ ] T017 Measure the generated repository before and after (SC-001)
