@@ -25,6 +25,7 @@ Large repositories. Migration: a full scan now reads up to 512 MiB of source (64
 
 ### Fixed
 
+- **An unchanged repository no longer fails its own baseline.** Two findings in one file can have the same identity. The baseline kept one of them, so the other was "new" in each run. The baseline now stores how many it accepts (`occurrences`). Write the baseline again to use this.
 - **False `missing-auth` for services that share a Spring Security library.** websec now follows transitive Maven and Gradle dependencies, parent POMs and shared Gradle blocks. It evaluates `@Profile` and `@ConditionalOnProperty`, so an open chain for local development no longer makes production routes public. It resolves `securityMatcher(CONSTANT + "**")`, so an open internal chain no longer covers the whole service. It tries chains in the order that Spring uses, so an open chain in a service is no longer hidden by the library.
 - **False CRITICAL `agent-shell-inherits-environment`** when only a number reaches the shell command, for example `"kill -9 -" + pgid` with `long pgid`.
 - **`AndroidManifest.xml`, `Info.plist` and `package.json` that were not read** no longer show a parse error. The coverage report gives the real cause. An `openapi` extractor error also gives its cause.

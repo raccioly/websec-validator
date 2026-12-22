@@ -8,6 +8,7 @@ import os
 import stat
 import re
 import tempfile
+from collections import Counter, defaultdict
 from pathlib import Path
 
 SEV_RANK = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "UNKNOWN": 1, "INFO": 0}
@@ -72,6 +73,34 @@ def annotate(ledger: dict) -> dict:
     return ledger
 
 
+def _severity(finding: dict) -> str:
+    return str(finding.get("severity") or "UNKNOWN")
+
+
+def _known_occurrences(findings: list, baseline_fps) -> dict[int, str]:
+    """id(finding) -> its severity in the baseline, for findings that share one identity.
+
+    An identity has no line, so two findings in one file can share it. A baseline that holds two of
+    them accepts two. A third one is new, and one that is more severe than the accepted ones is changed.
+    """
+    current: dict[str, list] = {}
+    for finding in findings:
+        if finding["fingerprint"] in getattr(baseline_fps, "occurrences", {}):
+            current.setdefault(finding["fingerprint"], []).append(finding)
+    known = {}
+    for fp, rows in current.items():
+        free, others = Counter(baseline_fps.occurrences[fp]), []
+        for finding in rows:
+            if free[_severity(finding)] > 0:
+                free[_severity(finding)] -= 1
+                known[id(finding)] = _severity(finding)
+            else:
+                others.append(finding)
+        for finding, severity in zip(others, sorted(free.elements(), key=lambda value: -SEV_RANK.get(value, 0))):
+            known[id(finding)] = severity
+    return known
+
+
 class Baseline(set):
     """Set-compatible baseline retaining prior observations for lifecycle comparisons."""
     def __init__(self, rows=(), *, format: str = "ledger", tool_version: str | None = None,
@@ -81,6 +110,7 @@ class Baseline(set):
         self.errors = []
         self.aliases = {}
         self.ambiguous = set()
+        self.occurrences: dict[str, Counter] = {}     # identity -> severities, when findings share one identity
         self.format = format
         self.tool_version = tool_version
         self.ruleset_digest = ruleset_digest
@@ -93,6 +123,17 @@ class Baseline(set):
             row["baseline_source_version"] = row.get("fingerprint_version", 1)
             annotate({"findings": [row]})
             fp = row["fingerprint"]
+            first = self.records.get(fp)
+            if first and row["baseline_source_version"] == first["baseline_source_version"] == FINGERPRINT_VERSION \
+                    and row.get("status") == first.get("status"):
+                self.occurrences.setdefault(fp, Counter([_severity(first)]))[_severity(row)] += 1
+                continue
+            listed = row.get("occurrences")
+            if isinstance(listed, dict):
+                counts = Counter({str(name): number for name, number in listed.items()
+                                  if type(number) is int and 0 < number <= 100_000})
+                if sum(counts.values()) > 1:
+                    self.occurrences[fp] = counts
             if fp in self.records:
                 self.ambiguous.add(fp)
                 fp = legacy_fingerprint(row)
@@ -150,6 +191,7 @@ def build_compact(ledger: dict, *, tool_version: str = "", ruleset_digest: str =
         raise ValueError("source ledger must be a JSON object with a 'findings' list")
     cov = ledger.get("coverage") if isinstance(ledger.get("coverage"), dict) else {}
     by_fp: dict[str, dict] = {}
+    counts: defaultdict = defaultdict(Counter)
     for row in ledger.get("acknowledged") or []:
         if isinstance(row, dict):
             entry = compact_entry(row, status="acknowledged")
@@ -157,7 +199,12 @@ def build_compact(ledger: dict, *, tool_version: str = "", ruleset_digest: str =
     for row in ledger.get("findings") or []:
         if isinstance(row, dict):
             entry = compact_entry(row)
+            counts[entry["fingerprint"]][entry["severity"]] += 1
             by_fp[entry["fingerprint"]] = entry
+    for fp, severities in counts.items():
+        if sum(severities.values()) > 1:
+            worst = max(severities, key=lambda value: (SEV_RANK.get(value, 0), value))
+            by_fp[fp].update(severity=worst, occurrences=dict(sorted(severities.items())))
     entries = sorted(
         by_fp.values(),
         key=lambda e: (
@@ -293,12 +340,17 @@ def diff(ledger: dict, baseline_fps: set[str], *,
     unresolved = []
     group_of = {row.get("fingerprint"): (fp, row) for fp, record in records.items()
                 for row in record.get("members") or [] if row.get("fingerprint")}
+    occurrences = _known_occurrences(ledger.get("findings", []) or [], baseline_fps)
     for f in ledger.get("findings", []) or []:
         fp = f["fingerprint"]
         keys = [fp] + f.get("fingerprint_aliases", [])
         member = None
         prior = fp if fp in baseline_fps and fp not in matched and fp not in getattr(baseline_fps, "ambiguous", set()) else None
         # V2 semantics take precedence. A coarse V1 alias must never override a changed sink ID.
+        if fp in getattr(baseline_fps, "occurrences", {}):
+            prior = fp if id(f) in occurrences else None
+            member = {"severity": occurrences.get(id(f))}
+            keys = keys[:1]
         if prior is None:
             prior = next((key for key in keys[1:] if key in baseline_fps and key not in matched
                           and key not in getattr(baseline_fps, "ambiguous", set())
@@ -347,8 +399,8 @@ def diff(ledger: dict, baseline_fps: set[str], *,
         unchanged.append(f)
         previous = records.get(prior)
         if previous and member:
-            # Compare with this route, not with the worst route of its group.
-            previous = {**previous, "severity": member.get("severity", "LOW"), "evidence": f.get("evidence")}
+            # Compare with this route or occurrence, not with the worst one of the same entry.
+            previous = {**previous, "severity": member.get("severity") or "LOW", "evidence": f.get("evidence")}
         if f.get("reopened_reason") or (previous and previous.get("status") == "acknowledged" and f.get("status") != "acknowledged"):
             f["baseline_state"] = "reopened"
             f.setdefault("reopened_reason", "previous acknowledgement is no longer active")

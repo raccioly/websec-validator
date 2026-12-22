@@ -293,17 +293,17 @@
           {
             "requirementId": "FR-004",
             "file": "tests/test_lifecycle.py",
-            "line": 83
+            "line": 107
           },
           {
             "requirementId": "FR-004",
             "file": "tests/test_lifecycle.py",
-            "line": 269
+            "line": 293
           },
           {
             "requirementId": "FR-004",
             "file": "tests/test_lifecycle.py",
-            "line": 284
+            "line": 308
           },
           {
             "requirementId": "FR-005",
@@ -389,6 +389,7 @@
           "websec.large-monorepo-scans#FR-010",
           "websec.large-monorepo-scans#FR-011",
           "websec.large-monorepo-scans#FR-012",
+          "websec.large-monorepo-scans#FR-013",
           "websec.large-monorepo-scans#SC-001",
           "websec.large-monorepo-scans#SC-002",
           "websec.large-monorepo-scans#SC-003"
@@ -398,7 +399,7 @@
         "artifacts": [
           {
             "path": "specs/003-large-monorepo-scans/spec.md",
-            "digest": "sha256:373aca8bb9ff09d752c247dee7bb83ee5bfb366b703f6c62c5c2ad31dadbaec6"
+            "digest": "sha256:c8f86c2c95e8896113908adb4c99f6dbecb3eeff2635d32c15f1da357ed93ab1"
           },
           {
             "path": "specs/003-large-monorepo-scans/plan.md",
@@ -505,6 +506,11 @@
             "requirementId": "FR-012",
             "file": "tests/test_large_monorepo_scope.py",
             "line": 271
+          },
+          {
+            "requirementId": "FR-013",
+            "file": "tests/test_lifecycle.py",
+            "line": 41
           },
           {
             "requirementId": "SC-003",

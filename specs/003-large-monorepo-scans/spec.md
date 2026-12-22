@@ -76,6 +76,7 @@ A developer opens a pull request that changes about 30 files. CI reports only fi
 - **FR-010**: A shell command built only from numeric parameters MUST NOT be reported as a command chosen by the model.
 - **FR-011**: With `--only`, a baseline entry outside the selection MUST be reported as not evaluated. `baseline write` MUST refuse a scoped ledger.
 - **FR-012**: The README and the GitHub Action MUST document one setup for pull requests and one for the daily full scan.
+- **FR-013**: A baseline MUST accept as many findings of one identity as it holds. One more, or one that is more severe, MUST count for the gate.
 
 ## Success Criteria
 
