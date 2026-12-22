@@ -94,6 +94,25 @@ def _route_sample(path: str) -> str:
     return "/" + re.sub(r"\{[^}/]*\}", "_p_", (path or "").strip().strip("/"))
 
 
+class PathMatcher(str):
+    """A path pattern that is a regular expression, or that covers one HTTP method only."""
+
+    regex = False
+    method = None
+
+
+def _path_matches(pattern: str, method: str, sample: str) -> bool:
+    limited = getattr(pattern, "method", None)
+    if limited and method not in (limited, "ANY", "ALL"):
+        return False
+    try:
+        if getattr(pattern, "regex", False):
+            return bool(re.fullmatch(pattern, sample))
+        return bool(ant_regex(pattern).match(sample))
+    except re.error:
+        return False
+
+
 def _patterns(args: str, resolve) -> tuple[list[str], bool, bool]:
     """(patterns, all resolved, any argument that is not an HTTP method) of a matcher's arguments."""
     patterns, complete, has_target = [], True, False
@@ -102,13 +121,21 @@ def _patterns(args: str, resolve) -> tuple[list[str], bool, bool]:
             continue
         has_target = True
         values = resolve(part)
-        call = _MATCHER_CALL.match(part) if values is None else None
+        # `withDefaults().matcher(...)`: an empty call before the matcher carries no pattern.
+        call = _MATCHER_CALL.match(re.sub(r"\(\s*\)", "", part)) if values is None else None
         if call and "Negated" not in part and "->" not in part.split("(", 1)[0]:
             inner, inner_complete, _target = _patterns(call[2], resolve)
             if "EndpointRequest" in part:
                 inner = [f"/actuator/{name}/**" for name in inner] or ["/actuator/**"]
                 inner_complete = True
             if inner and inner_complete:
+                verb = next((v for v in map(_VERB.match, split_top_level(call[2])) if v), None)
+                regex = call[1] in ("regexMatcher", "RegexRequestMatcher")
+                if verb or regex:
+                    for index, pattern in enumerate(inner):
+                        inner[index] = PathMatcher(pattern)
+                        inner[index].regex = regex or getattr(pattern, "regex", False)
+                        inner[index].method = verb[0].rsplit(".", 1)[-1] if verb else getattr(pattern, "method", None)
                 values = inner
         if values is None:
             complete = False
@@ -127,7 +154,7 @@ def _chain_rules(text: str, masked: str, start: int, end: int, resolve) -> dict:
         args = text[matcher.end():close - 1]
         kind = matcher[1]
         method = None
-        verb = re.search(r"HttpMethod\.(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)", args)
+        verb = next((v for v in (re.match(r"\s*(?:\w+\.)*HttpMethod\.(\w+)\s*$", part) for part in split_top_level(args)) if v), None)
         if verb:
             method = verb[1]
         if kind in ("anyRequest", "anyExchange"):
@@ -203,11 +230,10 @@ def _rule_matches(rule: dict, method: str, sample: str) -> bool:
         return False
     for pattern in rule["patterns"]:
         try:
-            regex = re.compile(pattern) if rule["regex"] else ant_regex(pattern)
+            if re.fullmatch(pattern, sample) if rule["regex"] else _path_matches(pattern, method, sample):
+                return True
         except re.error:
             continue
-        if regex.match(sample) if not rule["regex"] else regex.fullmatch(sample):
-            return True
     return False
 
 
@@ -358,7 +384,7 @@ class SpringSecurity:
                     unclear = unclear or (f"{chain['file']}:{chain['line']}: the reach of an open filter chain could not "
                                           f"be computed: {chain['scope_unresolved']}")
                 continue
-            if chain["scope"] and not any(ant_regex(p).match(sample) for p in chain["scope"]):
+            if chain["scope"] and not any(_path_matches(p, method, sample) for p in chain["scope"]):
                 continue
             for rule in chain["rules"]:
                 if not _rule_matches(rule, method, sample):

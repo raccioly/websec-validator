@@ -484,12 +484,12 @@
           {
             "requirementId": "FR-009",
             "file": "tests/test_large_monorepo_spring.py",
-            "line": 202
+            "line": 228
           },
           {
             "requirementId": "FR-010",
             "file": "tests/test_large_monorepo_spring.py",
-            "line": 260
+            "line": 286
           },
           {
             "requirementId": "FR-011",

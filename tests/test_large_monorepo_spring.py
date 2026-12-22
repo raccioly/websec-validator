@@ -174,6 +174,32 @@ class ChainSelectionTests(SharedSecurity):
         self.assertFalse(rows["/api/internal/sync"]["guarded"])
         self.assertEqual([f["location"] for f in self.missing()], ["/api/internal/sync"])
 
+    def test_a_matcher_builder_opens_only_its_path_and_method(self):
+        self.library()
+        self.service()
+        self.chain("svc/", "WebhookSecurity", decision="permitAll()", bean="@Order(1)",
+                   scope='.securityMatcher(PathPatternRequestMatcher.withDefaults()\n'
+                         '                .matcher(HttpMethod.POST, "/api/orders"))')
+        rows = self.rows()
+        self.assertTrue(rows["/api/orders/{id}"]["guarded"])
+        self.assertEqual([(f["method"], f["location"]) for f in self.missing()], [("POST", "/api/orders")])
+
+    def test_a_guarded_scope_for_one_method_does_not_guard_the_others(self):
+        self.library(decision="permitAll()")
+        self.service()
+        self.chain("svc/", "ReadSecurity", decision="authenticated()", bean="@Order(1)",
+                   scope='.securityMatcher(antMatcher(HttpMethod.GET, "/api/orders"))')
+        self.assertIn(("POST", "/api/orders"), [(f["method"], f["location"]) for f in self.missing()])
+
+    def test_a_regular_expression_scope_is_a_regular_expression(self):
+        self.library()
+        self.service()
+        self.chain("svc/", "InternalSecurity", decision="permitAll()", bean="@Order(1)",
+                   scope='.securityMatcher(new OrRequestMatcher(\n                RegexRequestMatcher.regexMatcher(".*/internal/.*"),\n'
+                         '                RegexRequestMatcher.regexMatcher("/error")))')
+        self.assertTrue(self.rows()["/api/orders"]["guarded"])
+        self.assertEqual([f["location"] for f in self.missing()], ["/api/internal/sync"])
+
     def test_an_open_scope_that_cannot_be_computed_is_undecided(self):
         self.library()
         self.service()
