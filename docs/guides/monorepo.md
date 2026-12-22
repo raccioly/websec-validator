@@ -201,7 +201,20 @@ and routes whose guard was not read are undecided. The default limit is 512 MiB 
 A file over 2 MB is not read, whatever the limit is. The message names it. With `--require-complete`,
 such a file fails each run, also a narrowed one. If the file is generated, exclude it: `--exclude report/graph.html`.
 
-If OWASP Noir is installed, it scans the whole tree in every run, also with `--only`. It is optional.
+If OWASP Noir is installed, it scans the whole tree in every run, also with `--only`. It is optional. Use
+Noir 1.1.0 or later for a large repository. The websec Docker image has Noir 1.0.0, which is much slower.
+
+### Measured times
+
+GitHub `ubuntu-latest` runner with 4 cores, repository from `scripts/generate-large-repo.py` (more than
+11,000 files, 90 MB of source), pull request of 30 files:
+
+| Scan | 0.28.0 | 0.29.0 | 0.29.0 with Noir 1.1.0 | 0.29.0 with Noir 1.0.0 |
+|---|---|---|---|---|
+| Pull request | 399 s, partial (`--diff`) | 35 s | 41 s | 166 s |
+| Full | 807 s | 180 s | 185 s | not measured on 4 cores |
+
+With 2 cores, the pull request scan takes 44 s, or 75 s with Noir 1.1.0. The scan used about 600 MB of memory.
 
 ### Many services that share one security library
 
