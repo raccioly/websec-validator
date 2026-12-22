@@ -231,6 +231,32 @@ def filtered(compiled: re.Pattern) -> "re.Pattern | Prefiltered":
     return Prefiltered(compiled, literals) if literals else compiled
 
 
-def prefiltered(pattern: str, flags: int = 0) -> "re.Pattern | Prefiltered":
+class Deferred(Prefiltered):
+    """A pattern whose filter is built on first use.
+
+    The detectors define hundreds of patterns at import, and a short command (`gate`, a Git hook, `--help`)
+    uses few of them. The first use of a search method builds the filter and stores its methods here.
+    """
+
+    __slots__ = _DEFERRED = ("search", "finditer", "findall", "sub", "possible")
+
+    def __init__(self, pattern: re.Pattern):
+        super().__init__(pattern, ())
+
+    def __getattr__(self, name):          # reached only for a slot that is still empty
+        if name not in self._DEFERRED:
+            return getattr(self._pattern, name)
+        chosen = filtered(self._pattern)
+        for method in self._DEFERRED[:-1]:
+            setattr(self, method, getattr(chosen, method))
+        self.possible = chosen.possible if isinstance(chosen, Prefiltered) else _always
+        return object.__getattribute__(self, name)
+
+
+def _always(text: str) -> bool:
+    return True
+
+
+def prefiltered(pattern: str, flags: int = 0) -> Prefiltered:
     """`re.compile`, with the literal test in front where the pattern allows one."""
-    return filtered(re.compile(pattern, flags))
+    return Deferred(re.compile(pattern, flags))

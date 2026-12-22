@@ -252,15 +252,17 @@ class PrefilterTests(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             texts += [text[:6000], text[-6000:]]
         texts += [text.encode("ascii", "ignore").decode() for text in texts]
+        texts = list(dict.fromkeys(texts))        # most samples are ASCII already
         checked = 0
         for name, pattern in _module_patterns():
-            literals = required_literals(pattern)
-            if not literals:
+            candidate = filtered(pattern)          # the form that the scanner uses
+            if not isinstance(candidate, Prefiltered):
                 continue
             checked += 1
-            filtered = Prefiltered(pattern, literals)
+            if isinstance(candidate, Alternatives):
+                continue                          # the next test compares every match of these
             for text in texts:
-                if not filtered.possible(text):
+                if not candidate.possible(text):
                     self.assertIsNone(pattern.search(text), name)
         self.assertGreater(checked, 200)
 
@@ -269,6 +271,7 @@ class PrefilterTests(unittest.TestCase):
         for path in sorted([*(ROOT / "tests").glob("test_*.py"), *(ROOT / "src").rglob("*.py")])[::9]:
             text = path.read_text(encoding="utf-8").encode("ascii", "ignore").decode()
             texts += [text[:4000], text[-4000:], "\u00e7\u00e3o " + text[2000:5000]]
+        texts = list(dict.fromkeys(texts))
         checked = reduced = 0
         for name, pattern in _module_patterns():
             candidate = filtered(pattern)
@@ -276,6 +279,8 @@ class PrefilterTests(unittest.TestCase):
                 continue
             checked += 1
             for text in texts:
+                if candidate._select(text) is pattern:
+                    continue                      # the original pattern runs: nothing to compare
                 self.assertEqual([m.span() for m in candidate.finditer(text)],
                                  [m.span() for m in pattern.finditer(text)], name)
             reduced += len(candidate._reduced)
@@ -292,6 +297,18 @@ class PrefilterTests(unittest.TestCase):
         text = "Alphabet BETA " + "x" * MIN_TEXT
         self.assertEqual([m[0] for m in rx.finditer(text)], ["Alpha", "BETA"])
         self.assertEqual(rx.sub("-", text)[:6], "-bet -")
+
+    def test_the_filter_is_built_on_first_use(self):
+        with patch.object(prefilter, "filtered", wraps=prefilter.filtered) as build:
+            rx = prefiltered("needle|thread")
+            self.assertEqual(rx.pattern, "needle|thread")
+            build.assert_not_called()
+            self.assertFalse(rx.possible("x" * MIN_TEXT))
+            self.assertIsNone(rx.search("x" * MIN_TEXT))
+            build.assert_called_once()
+        plain = prefiltered(r"\d+")
+        self.assertEqual(plain.findall("1 22"), ["1", "22"])
+        self.assertTrue(plain.possible("x" * MIN_TEXT), "a pattern with no literals is never skipped")
 
     def test_the_wrapper_keeps_the_pattern_interface(self):
         rx, text = prefiltered(r"needle(\d)"), "needle1 needle2 " + "x" * MIN_TEXT
