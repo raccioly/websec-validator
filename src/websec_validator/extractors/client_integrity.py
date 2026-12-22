@@ -156,9 +156,9 @@ class ClientIntegrityExtractor(Extractor):
                 if CLIENT_FETCH.search(text):   # #2 — sink fed by an interceptable client round-trip
                     tamper_vectors.append(rel)
 
-            if QR_SIGNAL.search(text) and len(qr_files) < 30:
+            if len(qr_files) < 30 and QR_SIGNAL.search(text):
                 qr_files.append(rel)
-            if CLIPBOARD.search(text) and len(clip_files) < 30:
+            if len(clip_files) < 30 and CLIPBOARD.search(text):
                 clip_files.append(rel)
             if CSP_PRESENT.search(text):
                 csp_present = True
@@ -168,15 +168,15 @@ class ClientIntegrityExtractor(Extractor):
                     csp_nonce = True
                 if CSP_UNSAFE.search(text):
                     csp_unsafe = True
-            if OOB_ANCHOR.search(text) and len(oob) < 20:
+            if len(oob) < 20 and OOB_ANCHOR.search(text):
                 oob.append(rel)
             if client_file and WEAK_FINGERPRINT.search(text) and len(weak_fp) < 20:
                 weak_fp.append(rel)   # client-side safety code only — a backend HMAC truncation is out of scope
             if client_file and OVERCLAIM.search(text) and len(overclaim) < 20:
                 overclaim.append(rel)
-            if WS_USAGE.search(text):
+            if not ws_usage and WS_USAGE.search(text):
                 ws_usage = True
-            if WS_COOKIE_AUTH.search(text):
+            if not ws_cookie and WS_COOKIE_AUTH.search(text):
                 ws_cookie = True
 
         # strict = a real `script-src 'self'` (+ a nonce / strict-dynamic) with NO unsafe-inline/eval

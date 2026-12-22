@@ -4,7 +4,8 @@ Most detector patterns match nothing in most files, but the engine still tries e
 the text. Many patterns can only match text that holds one of a few literals (`jwt.verify`,
 `crossDomain`), and a substring test for those is far cheaper. The literals come from the compiled
 pattern itself, so a detector cannot drift from its filter, and a pattern with no such literals is
-used as it is. This changes speed only: a skipped search is one that had no match.
+used as it is. In a pattern `a|b|c`, only the alternatives whose literals are in the text are tried.
+This changes speed only: what is skipped had no match.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ except ImportError:                       # a different regex implementation: ne
 
 MIN_LITERAL = 3
 MAX_LITERALS = 48
+MAX_REDUCED = 8                           # reduced forms kept for each pattern
 MIN_TEXT = 512                            # on a shorter text the search itself is as cheap
 
 
@@ -121,8 +123,111 @@ class Prefiltered:
         return self._pattern.sub(replacement, text, count) if self.possible(text) else text
 
 
-def prefiltered(pattern: str, flags: int = 0) -> "re.Pattern | Prefiltered":
-    """`re.compile`, with the literal test in front where the pattern allows one."""
-    compiled = re.compile(pattern, flags)
+def _alternatives(pattern: re.Pattern) -> list[str]:
+    """The sources of the top-level alternatives; empty when they cannot be taken apart safely."""
+    if pattern.groups or pattern.flags & re.VERBOSE:
+        return []                         # a removed group would renumber the others
+    source = re.sub(r"\A\(\?[aimsu]+\)", "", pattern.pattern)      # these flags are in `pattern.flags`
+    parts, start, depth, index, in_class = [], 0, 0, 0, False
+    while index < len(source):
+        char = source[index]
+        if char == "\\":
+            index += 2
+            continue
+        if in_class:
+            in_class = char != "]"
+        elif char == "[":
+            in_class = True
+            if source[index + 1:index + 2] == "^":
+                index += 1
+            if source[index + 1:index + 2] == "]":
+                index += 1                # a leading `]` is a member of the class
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        elif char == "|" and depth == 0:
+            parts.append(source[start:index])
+            start = index + 1
+        index += 1
+    return [*parts, source[start:]] if parts else []
+
+
+class Alternatives(Prefiltered):
+    """`a|b|c` without groups: search with the alternatives that the text can contain.
+
+    The first match and its alternative stay the same, because a removed alternative matches nowhere
+    in the text and the others keep their order.
+    """
+
+    __slots__ = ("_parts", "_reduced")
+
+    def __init__(self, pattern: re.Pattern, parts: list[tuple[str, tuple[str, ...]]]):
+        super().__init__(pattern, ())
+        self._parts, self._reduced = parts, {}
+
+    def _select(self, text: str):
+        if len(text) < MIN_TEXT:
+            return self._pattern
+        if self._fold:
+            if not text.isascii():
+                return self._pattern
+            text = _lower(text)
+        kept = []
+        for index, (_source, literals) in enumerate(self._parts):
+            if not literals:
+                kept.append(index)
+                continue
+            for literal in literals:
+                if literal in text:
+                    kept.append(index)
+                    break
+        if not kept:
+            return None
+        if len(kept) == len(self._parts):
+            return self._pattern
+        key = tuple(kept)
+        found = self._reduced.get(key)
+        if found is None:
+            if len(self._reduced) >= MAX_REDUCED:
+                return self._pattern
+            found = re.compile("|".join(self._parts[index][0] for index in kept), self._pattern.flags)
+            self._reduced[key] = found
+        return found
+
+    def possible(self, text: str) -> bool:
+        return self._select(text) is not None
+
+    def search(self, text, *bounds):
+        chosen = self._select(text)
+        return chosen.search(text, *bounds) if chosen else None
+
+    def finditer(self, text, *bounds):
+        chosen = self._select(text)
+        return chosen.finditer(text, *bounds) if chosen else iter(())
+
+    def findall(self, text, *bounds):
+        chosen = self._select(text)
+        return chosen.findall(text, *bounds) if chosen else []
+
+    def sub(self, replacement, text, count=0):
+        chosen = self._select(text)
+        return chosen.sub(replacement, text, count) if chosen else text
+
+
+def filtered(compiled: re.Pattern) -> "re.Pattern | Prefiltered":
+    parts = []
+    try:
+        for source in _alternatives(compiled):
+            parts.append((source, required_literals(re.compile(source, compiled.flags))))
+    except re.error:
+        parts = []
+    if any(literals for _source, literals in parts):
+        return Alternatives(compiled, parts)
     literals = required_literals(compiled)
     return Prefiltered(compiled, literals) if literals else compiled
+
+
+def prefiltered(pattern: str, flags: int = 0) -> "re.Pattern | Prefiltered":
+    """`re.compile`, with the literal test in front where the pattern allows one."""
+    return filtered(re.compile(pattern, flags))

@@ -147,6 +147,8 @@ def _is_py_http_tls_call(
 
 def _has_python_http_verify_false(code: str) -> bool:
     """Detect Python HTTP client `verify=False` via AST without matching unrelated calls like `jwt.decode`."""
+    if "verify" not in code:
+        return False
     try:
         tree = ast.parse(code)
     except (SyntaxError, ValueError, RecursionError):
@@ -257,11 +259,15 @@ def _header_cookie(value: str | None) -> tuple[str, dict]:
         "samesite": any(field in {"samesite=lax", "samesite=strict"} for field in fields)}
 
 
+_COOKIE_CALL = re.compile(r"\b[\w$]+(?:\.[\w$]+)*\.(?:cookie|setCookie|set|append|setHeader|header)\s*\(")
+
+
 def _cookie_sites(source: str, rel: str, inventory: list) -> list[dict]:
     """Known cookie setters and Set-Cookie header calls, evaluated independently."""
     sites = []
-    calls = re.compile(r"\b[\w$]+(?:\.[\w$]+)*\.(?:cookie|setCookie|set|append|setHeader|header)\s*\(")
-    for match in calls.finditer(source):
+    if "cookie" not in source.lower():
+        return sites                      # each supported setter and header name contains it
+    for match in _COOKIE_CALL.finditer(source):
         if in_literal(source, match.start()):
             continue
         expression = call_expression(source, match.start())
@@ -392,10 +398,10 @@ class TransportSecurityExtractor(Extractor):
             cookie_sites.extend(_cookie_sites(code, rel, inventory))
             # Auth.js/NextAuth's own default cookie policy is relevant only where
             # initialized, and never establishes flags for manually created cookies.
-            imports = list(re.finditer(r"\bimport\s+NextAuth\s+from\s+['\"]next-auth['\"]", code))
+            imports = list(re.finditer(r"\bimport\s+NextAuth\s+from\s+['\"]next-auth['\"]", code)) if "NextAuth" in code else []
             auth_import = any(not in_literal(code, item.start()) for item in imports)
             scopes = js_functions(code) if auth_import else []
-            for init in re.finditer(r"\bNextAuth\s*\(", code):
+            for init in re.finditer(r"\bNextAuth\s*\(", code) if imports else ():
                 if (auth_import and not in_literal(code, init.start())
                         and not any(scope["start"] <= init.start() < scope["end"] for scope in scopes)):
                     call = call_expression(code, init.start())
@@ -424,7 +430,10 @@ class TransportSecurityExtractor(Extractor):
                         default_auth_handlers.setdefault(rel, set()).update(methods)
             # CORS misconfig — reflected/wildcard Allow-Origin together with credentials = any site
             # reads authed responses (CWE-942). Server-side only.
-            if CORS_CREDS.search(blob) and (CORS_REFLECT.search(blob) or CORS_WILDCARD.search(blob)):
+            selected = ctx.in_scope(rel)
+            if not selected:
+                pass                          # evidence only: these findings belong to selected files
+            elif CORS_CREDS.search(blob) and (CORS_REFLECT.search(blob) or CORS_WILDCARD.search(blob)):
                 extra_findings.append({"severity": "HIGH", "kind": "cors-credentials-any-origin",
                                        "attack_class": "cors-misconfig", "file": rel,
                                        "detail": "CORS reflects the request Origin (or uses `*`) AND sets "
@@ -437,7 +446,7 @@ class TransportSecurityExtractor(Extractor):
                                        "detail": "CORS appears to reflect the request Origin (echo-back / `origin:true`) "
                                        "rather than allow-listing exact origins. Safe only without credentials and with a "
                                        "strict allow-list — verify it can't be turned into a credentialed cross-origin read."})
-            if (any(not in_literal(blob, m.start()) for m in _TLS_DISABLE_ALWAYS.finditer(blob))
+            if selected and (any(not in_literal(blob, m.start()) for m in _TLS_DISABLE_ALWAYS.finditer(blob))
                     or (_p.suffix.lower() == ".py" and _has_python_http_verify_false(blob))):
                 extra_findings.append({
                     "severity": "HIGH",
@@ -448,7 +457,7 @@ class TransportSecurityExtractor(Extractor):
                     "detail": "TLS certificate verification is explicitly disabled (CWE-295), allowing active "
                               "man-in-the-middle interception of outbound connections and credentials."})
             # external script with no SRI, in code that emits HTML
-            if (HTML_CONTENT.search(blob) or HTML_SURFACE.search(rel)):
+            if selected and (HTML_CONTENT.search(blob) or HTML_SURFACE.search(rel)):
                 for m in EXT_SCRIPT.finditer(blob):
                     if not SRI_OK.search(m.group(0)):
                         extra_findings.append({"severity": "MEDIUM", "kind": "external-script-no-sri",

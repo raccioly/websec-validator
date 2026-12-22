@@ -15,6 +15,7 @@ import xml.etree.ElementTree as ET
 from pathlib import PurePosixPath
 
 from .base import is_test_file, is_script_file
+from .prefilter import prefiltered
 from .syntax import without_comments, expression_end, split_arguments, in_literal, occurrence
 
 _LANG = {".java": "java", ".cs": "csharp", ".go": "go", ".rb": "ruby", ".php": "php",
@@ -392,6 +393,15 @@ def _link_entrypoints(entrypoints: list, links: list) -> list:
     return entrypoints
 
 
+_INPUT_BOUNDARIES = tuple((prefiltered(pattern), label) for pattern, label in (
+    (r"\b(?:req|request|Request)\.|@(?:Get|Post|Request)Mapping|MapGet\s*\(|\bhttp\.Handle|\bparams\[|\$_GET", "http"),
+    (r"\b(?:sys\.argv|process\.argv|os\.Args|ARGV|CommandLine\.arguments)\b", "cli"),
+    (r"\b(?:document\.|window\.|'use client'|\"use client\")", "browser"),
+    (r"@Scheduled|cron\b|queue\.process|@app\.task", "jobs"),
+    (r"\b(?:UITextField|Intent|onNewIntent|UIApplication|GetCommandLine)\b", "native"),
+    (r"\b(?:generateText|streamText|Agent|tool)\s*\(", "agent")))
+
+
 def analyze(ctx) -> dict:
     """Reuse RepoContext's bounded inventory/cache; never traverse or read externally."""
     inventory, configs, errors = _inventory(ctx)
@@ -413,21 +423,17 @@ def analyze(ctx) -> dict:
         if suffix in _LANG:
             service["languages"].add(_LANG[suffix])
         text = without_comments(raw, suffix)
-        for pattern, label in ((r"\b(?:req|request|Request)\.|@(Get|Post|Request)Mapping|MapGet\s*\(|\bhttp\.Handle|\bparams\[|\$_GET", "http"),
-                               (r"\b(?:sys\.argv|process\.argv|os\.Args|ARGV|CommandLine\.arguments)\b", "cli"),
-                               (r"\b(?:document\.|window\.|'use client'|\"use client\")", "browser"),
-                               (r"@Scheduled|cron\b|queue\.process|@app\.task", "jobs"),
-                               (r"\b(?:UITextField|Intent|onNewIntent|UIApplication|GetCommandLine)\b", "native"),
-                               (r"\b(?:generateText|streamText|Agent|tool)\s*\(", "agent")):
-            if re.search(pattern, text):
+        for pattern, label in _INPUT_BOUNDARIES:
+            if label not in service["input_boundaries"] and pattern.search(text):
                 service["input_boundaries"].add(label)
         if suffix in _SINK_RULES:
             profile = _SINK_RULES[suffix][0]
             prefix = "java" if profile == "java-spring" else profile
-            for kind in ("command", "query"):
+            selected = ctx.in_scope(rel)      # a sink is reported only for a selected file; a route is evidence
+            for kind in ("command", "query") if selected else ():
                 measured(service, profile, prefix + "-direct-" + kind, 1)
             seen = {}
-            for profile, kind, start, expression, unsafe in _sink_candidates(text, suffix):
+            for profile, kind, start, expression, unsafe in _sink_candidates(text, suffix) if selected else ():
                 if not unsafe or (suffix == ".java" and kind == "query"):
                     continue  # Java SQL text is analyzed by jvm.sql_sinks (surface), with constants resolved
                 cls = "command-injection" if kind == "command" else "sql-injection"
@@ -440,7 +446,7 @@ def analyze(ctx) -> dict:
                             "source": "request read appears directly in the sink argument; aliases unresolved"})
                 sinks.append(row)
                 measured(service, profile, prefix + "-direct-" + kind, hits=1)
-            if suffix == ".java":
+            if suffix == ".java" and selected:
                 from . import jvm
                 for row in jvm.sql_sinks(text):
                     if not row["request_bound"]:

@@ -210,6 +210,10 @@ def _password_guard(scope: dict, password: str, program: str) -> bool:
 
 
 def _length_only_logins(text: str, suffix: str) -> list[tuple[int, str]]:
+    if text.isascii():
+        low = text.lower()
+        if "password" not in low or "length" not in low:
+            return []                     # every hit is a `password….length` comparison
     source = without_comments(text, suffix)
     scopes = js_functions(source)
     hits = []
@@ -310,7 +314,9 @@ class AuthExtractor(Extractor):
         scheme_evidence: dict = {}          # signal -> first files that produced it (explains the scheme)
         broken_auth: list = []              # total auth-bypass backdoors (CRITICAL) — see the regexes above
         for _p, rel, text in ctx.iter_code():
-            if not is_test_file(rel) and not _looks_like_example(rel):
+            # A narrowed run reports these only for a selected file; the rest of the loop is evidence.
+            selected = ctx.in_scope(rel)
+            if selected and not is_test_file(rel) and not _looks_like_example(rel):
                 if DEV_TOKEN_BACKDOOR.search(text):
                     prod_gated = bool(_PROD_GUARD.search(text))
                     broken_auth.append({
@@ -387,19 +393,19 @@ class AuthExtractor(Extractor):
             if scheme_file and HMAC_AUTH.search(text):
                 hmac += 1
                 _evidence(scheme_evidence, "hmac", rel)
-            if GUARDS.search(text) and len(guard_files) < 25:
+            if len(guard_files) < 25 and GUARDS.search(text):
                 guard_files.append(rel)
             if len(cookie_names) < 20:
                 for m in COOKIE_READ.finditer(text):
                     name = m.group(1) or m.group(2) or m.group(3)
                     if name and name.lower() not in _COOKIE_RESERVED and name not in cookie_names:
                         cookie_names.append(name)
-            if JWT_SIGN_VERIFY.search(text):
+            if not jwt_sign_verify and JWT_SIGN_VERIFY.search(text):
                 jwt_sign_verify = True
             if scheme_file and (COOKIE_PRESENT.search(text) or COOKIE_READ.search(text)):
                 cookie_present = True
                 _evidence(scheme_evidence, "cookie", rel)
-            if not _looks_like_example(rel):
+            if selected and not _looks_like_example(rel):
                 # Keep a window of the SOURCE around each match, not just the match: SECRET_DEFAULT_JS
                 # starts at the variable NAME, so `process.env.` sits to its left and the env var
                 # cannot be recovered from the match alone (which silently disabled the

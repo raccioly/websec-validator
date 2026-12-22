@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import websec_validator.extractors as extractors  # noqa: E402
 from websec_validator.extractors import base, jvm, syntax  # noqa: E402
 from websec_validator.extractors.prefilter import (  # noqa: E402
-    MIN_TEXT, Prefiltered, prefiltered, required_literals)
+    MIN_TEXT, Alternatives, Prefiltered, _alternatives, filtered, prefiltered, required_literals)
 
 
 class RepeatedReadTests(unittest.TestCase):
@@ -194,6 +194,35 @@ class PrefilterTests(unittest.TestCase):
                 if not filtered.possible(text):
                     self.assertIsNone(pattern.search(text), name)
         self.assertGreater(checked, 200)
+
+    def test_every_detector_pattern_finds_the_same_matches_with_fewer_alternatives(self):
+        texts = []
+        for path in sorted([*(ROOT / "tests").glob("test_*.py"), *(ROOT / "src").rglob("*.py")])[::9]:
+            text = path.read_text(encoding="utf-8").encode("ascii", "ignore").decode()
+            texts += [text[:4000], text[-4000:]]
+        checked = reduced = 0
+        for name, pattern in _module_patterns():
+            candidate = filtered(pattern)
+            if not isinstance(candidate, Alternatives):
+                continue
+            checked += 1
+            for text in texts:
+                self.assertEqual([m.span() for m in candidate.finditer(text)],
+                                 [m.span() for m in pattern.finditer(text)], name)
+            reduced += len(candidate._reduced)
+        self.assertGreater(checked, 100)
+        self.assertGreater(reduced, 50)
+
+    def test_alternatives_are_split_only_at_the_top_level(self):
+        for pattern in (r"foo(?:a|b)|[|]bar|ba\|z", r"[]|]foo|[^]|]bar", r"(?i)Foo|Bar(?=x|y)"):
+            parts = _alternatives(re.compile(pattern))
+            self.assertEqual("|".join(parts), re.sub(r"^\(\?i\)", "", pattern))
+            self.assertEqual(len(parts), 3 if "baz" in pattern.replace("\\|", "") else 2, pattern)
+        self.assertEqual(_alternatives(re.compile(r"(a)|b")), [], "a group would be renumbered")
+        rx = prefiltered("alpha|alphabet|beta", re.I)
+        text = "Alphabet BETA " + "x" * MIN_TEXT
+        self.assertEqual([m[0] for m in rx.finditer(text)], ["Alpha", "BETA"])
+        self.assertEqual(rx.sub("-", text)[:6], "-bet -")
 
     def test_the_wrapper_keeps_the_pattern_interface(self):
         rx, text = prefiltered(r"needle(\d)"), "needle1 needle2 " + "x" * MIN_TEXT
