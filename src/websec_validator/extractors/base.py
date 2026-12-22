@@ -267,6 +267,8 @@ def _glob_matches(relative: Path, pattern: str) -> bool:
     """Path.rglob semantics, including zero or many directories for **."""
     names = relative.parts
     parts = ("**", *pattern.split("/"))
+    if all(part == "**" for part in parts[:-1]) and parts[-1] != "**":
+        return bool(names) and fnmatch.fnmatchcase(names[-1], parts[-1])
 
     @lru_cache(maxsize=None)
     def match(i: int, j: int) -> bool:
@@ -412,6 +414,10 @@ class RepoContext:
                     or self._root_identity != (selected_dev, selected_ino)):
                 raise ValueError("repository root changed after authorization")
         self.excludes = [e for e in (excludes or []) if e]
+        self._verified: dict[tuple[Path, bool], tuple[tuple, Path, tuple[int, int]]] = {}
+        self._rel_text: dict[str, str] = {}
+        self._name_index: dict[str, list[tuple[int, Path]]] = {}
+        self._name_indexed = 0
         self.include_fixtures = bool(include_fixtures)
         self._text: dict[tuple[Path, int], str] = {}
         self._text_metadata: dict[tuple[Path, int], dict] = {}
@@ -511,6 +517,11 @@ class RepoContext:
         """
         path = Path(path)
         path = path if path.is_absolute() else self.root / path
+        policy = (path, traversal)
+        if not directory:
+            checked = self._recheck(policy)
+            if checked is not None:
+                return checked
         try:
             relative = self._relative_files.get(path)
             if relative is None:
@@ -559,7 +570,34 @@ class RepoContext:
         if directory and path.is_symlink():
             self._skip(path, "directory_symlink")
             return None
+        if not directory:
+            self._verified[policy] = (tuple(self.excludes), resolved, self._identity(info))
         return path, resolved, info
+
+    def _recheck(self, policy: tuple[Path, bool]) -> tuple[Path, Path, os.stat_result] | None:
+        """The policy verdict for a path that already passed the full check, for one `lstat`.
+
+        Extractors read the same cached files dozens of times, and resolving every component each
+        time was a third of a large scan. The verdict is reused only when nothing it rests on moved:
+        the exclusions are the same, and the path is itself a regular file (never a symlink, whose
+        target can change) with the device and inode that were approved. Anything else, a replaced
+        file, a swapped parent or a deleted path, goes through the full check again. Reads stay
+        protected independently: `_open_file` refuses a symlink in any component of the approved
+        path and compares the opened file with this `lstat`.
+        """
+        verified = self._verified.get(policy)
+        if verified is None:
+            return None
+        excludes, resolved, identity = verified
+        try:
+            info = os.lstat(policy[0])
+        except OSError:
+            info = None
+        if (info is not None and stat.S_ISREG(info.st_mode) and self._identity(info) == identity
+                and excludes == tuple(self.excludes)):
+            return policy[0], resolved, info
+        del self._verified[policy]
+        return None
 
     def _walk_error(self, error: OSError) -> None:
         path = Path(error.filename) if error.filename else self.root
@@ -734,10 +772,15 @@ class RepoContext:
         relative = self._relative_files.get(path)
         if relative is not None:
             return relative.as_posix()
-        try:
-            return Path(path).relative_to(self.root).as_posix()
-        except ValueError:
-            return str(path)
+        key = str(path)
+        relative = self._rel_text.get(key)
+        if relative is None:
+            try:
+                relative = Path(path).relative_to(self.root).as_posix()
+            except ValueError:
+                relative = key
+            self._rel_text[key] = relative
+        return relative
 
     def is_gitignored(self, rel: str) -> bool:
         """Does git IGNORE this repo-relative path? Cached; one `git check-ignore` per context.
@@ -911,6 +954,23 @@ class RepoContext:
     def manifest(self, name: str) -> str:
         return self.text(self.root / name)
 
+    def _name_candidates(self, name_pattern: str) -> list[Path]:
+        """Inventory files whose NAME can match the last component of a pattern, in walk order.
+
+        A pattern is tried against each distinct file name once, instead of against every path.
+        """
+        if name_pattern == "**":
+            return list(self._files)
+        while self._name_indexed < len(self._files):
+            path = self._files[self._name_indexed]
+            self._name_index.setdefault(path.name, []).append((self._name_indexed, path))
+            self._name_indexed += 1
+        rows = []
+        for name, paths in self._name_index.items():
+            if fnmatch.fnmatchcase(name, name_pattern):
+                rows += paths
+        return [path for _index, path in sorted(rows, key=lambda row: row[0])]
+
     def glob(self, pattern: str, limit: int = 2000) -> list[Path]:
         """Recursive file glob over the shared, policy-filtered inventory.
 
@@ -920,7 +980,7 @@ class RepoContext:
         if limit <= 0:
             return []
         out = []
-        for path in self._files:
+        for path in self._name_candidates(pattern.rsplit("/", 1)[-1]):
             relative = self._relative_files.get(path)
             if relative is None:
                 relative = path.relative_to(self.root)

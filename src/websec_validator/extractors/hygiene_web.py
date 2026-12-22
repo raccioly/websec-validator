@@ -19,35 +19,36 @@ import json
 import re
 
 from .jvm import balanced_end, handlers, mask_literals
+from .prefilter import prefiltered
 from .syntax import without_comments
 
 CONFIG_NAME = ".websec.json"
 MAX_CONFIG_BYTES = 64 * 1024
 
 # --------------------------------------------------------------------------- #266
-_GA4 = re.compile(
+_GA4 = prefiltered(
     r"gtag\s*\(\s*['\"]config['\"]\s*,\s*['\"]G-[A-Z0-9]{4,}|googletagmanager\.com/gtag/js\?id=G-|react-ga4|"
     r"ReactGA\s*\.\s*initialize|vue-gtag|@next/third-parties/google|<GoogleAnalytics\b|ngx-google-analytics|"
     r"angular-google-tag-manager|gtag\s*\(\s*['\"]js['\"]")
-_GTM = re.compile(r"googletagmanager\.com/gtm\.js\?id=GTM-|['\"]GTM-[A-Z0-9]{5,}['\"]|<GoogleTagManager\b|react-gtm-module")
-_PAGE_VIEWS_OFF = re.compile(r"send_page_view['\"]?\s*[:=]\s*false", re.I)
-_URL_REWRITE = re.compile(r"page_location['\"]?\s*[:=][^;\n]{0,200}(?:pathname|split\s*\(|replace\s*\(|origin|URL\s*\()", re.I)
+_GTM = prefiltered(r"googletagmanager\.com/gtm\.js\?id=GTM-|['\"]GTM-[A-Z0-9]{5,}['\"]|<GoogleTagManager\b|react-gtm-module")
+_PAGE_VIEWS_OFF = prefiltered(r"send_page_view['\"]?\s*[:=]\s*false", re.I)
+_URL_REWRITE = prefiltered(r"page_location['\"]?\s*[:=][^;\n]{0,200}(?:pathname|split\s*\(|replace\s*\(|origin|URL\s*\()", re.I)
 _TOKEN_NAMES = r"(?:token|resetToken|reset_token|inviteToken|invite_token|magicToken|magic_token|verificationToken|verification_token|otp|access_token|id_token)"
-_ROUTE_PARAM = re.compile(
+_ROUTE_PARAM = prefiltered(
     r"['\"`](/?[^'\"`\n]*[:\[<{](?:\w+:)?" + _TOKEN_NAMES + r"[\]>}]?[^'\"`\n]*)['\"`]")
-_NEXT_DYNAMIC = re.compile(r"\[(?:\.\.\.)?" + _TOKEN_NAMES.replace("(?:", "(?:code|inviteCode|") + r"\]")
-_QUERY_READ = re.compile(
+_NEXT_DYNAMIC = prefiltered(r"\[(?:\.\.\.)?" + _TOKEN_NAMES.replace("(?:", "(?:code|inviteCode|") + r"\]")
+_QUERY_READ = prefiltered(
     r"searchParams\s*\.\s*get\s*\(\s*['\"](" + _TOKEN_NAMES + r"|code)['\"]|"
     r"URLSearchParams\s*\([^)]*\)\s*\.\s*get\s*\(\s*['\"](" + _TOKEN_NAMES + r"|code)['\"]|"
     r"\b(?:route|router|\$route)\s*\.\s*query\s*\.\s*(" + _TOKEN_NAMES + r"|code)\b|"
     r"\bquery\s*\.\s*(" + _TOKEN_NAMES + r")\b|"
     r"\b(?:location|window\s*\.\s*location)\s*\.\s*hash\b[^;\n]{0,160}?(access_token|id_token)|"
     r"['\"`]#?(access_token|id_token)=")
-_ACCOUNT_TAKEOVER = re.compile(r"(?i)reset|magic|passwordless|recover|forgot|access_token|id_token|login|signin|sign-in")
-_OAUTH_CONTEXT = re.compile(r"(?i)oauth|callback|authorization_code|sso|openid|oidc")
-_SERVER_FILE = re.compile(r"(?:^|/)api/|(?:^|/)route\.[tj]sx?$|(?:^|/)(?:server|backend|functions|lambda)/|"
+_ACCOUNT_TAKEOVER = prefiltered(r"(?i)reset|magic|passwordless|recover|forgot|access_token|id_token|login|signin|sign-in")
+_OAUTH_CONTEXT = prefiltered(r"(?i)oauth|callback|authorization_code|sso|openid|oidc")
+_SERVER_FILE = prefiltered(r"(?:^|/)api/|(?:^|/)route\.[tj]sx?$|(?:^|/)(?:server|backend|functions|lambda)/|"
                           r"require\(['\"](?:express|fastify|koa)['\"]\)|from\s+['\"](?:express|fastify|koa)['\"]")
-_TEMPLATE = re.compile(r"\.(?:html?|jinja2?|j2|ejs|hbs|erb|twig|njk)$")
+_TEMPLATE = prefiltered(r"\.(?:html?|jinja2?|j2|ejs|hbs|erb|twig|njk)$")
 
 
 _BROWSER_SUFFIX = (".js", ".jsx", ".ts", ".tsx", ".vue", ".svelte", ".html", ".htm")
@@ -157,10 +158,10 @@ def load_audit_config(ctx) -> tuple[dict | None, str | None]:
     return {"sinks": sinks[:50], "entities": entities[:100], "destructive": destructive or "configured"}, None
 
 
-_MUTATING_VERBS = re.compile(r"\.\s*(?:save|saveAll|saveAndFlush|persist|merge|delete\w*|remove\w*|update\w*|insert\w*|"
+_MUTATING_VERBS = prefiltered(r"\.\s*(?:save|saveAll|saveAndFlush|persist|merge|delete\w*|remove\w*|update\w*|insert\w*|"
                              r"create\w*|add|put|set[A-Z]\w*|upsert|revoke\w*|grant\w*|assign\w*|rotate\w*)\s*\(")
-_READ_ONLY = re.compile(r"\.\s*(?:get|find|list|search|load|read|fetch|exists|count|query|select|stream|view)\w*\s*\(")
-_TYPED_VAR = re.compile(r"\b([A-Z]\w*)(?:<[^>]*>)?\s+(\w+)\s*(?=[,;)=])|\b(\w+)\s*:\s*([A-Z]\w*)\b")
+_READ_ONLY = prefiltered(r"\.\s*(?:get|find|list|search|load|read|fetch|exists|count|query|select|stream|view)\w*\s*\(")
+_TYPED_VAR = prefiltered(r"\b([A-Z]\w*)(?:<[^>]*>)?\s+(\w+)\s*(?=[,;)=])|\b(\w+)\s*:\s*([A-Z]\w*)\b")
 
 
 def _class_span(masked: str, name: str) -> tuple[int, int] | None:
@@ -209,11 +210,11 @@ def _sink_hit(body: str, sinks: list[str], variables: dict[str, str]) -> bool:
     return False
 
 
-_HARD_DELETE = re.compile(r"\.\s*(?:deleteById|deleteAllById|deleteAll\w*|deleteBy\w+|delete|remove|removeById|purge\w*)\s*\(|"
+_HARD_DELETE = prefiltered(r"\.\s*(?:deleteById|deleteAllById|deleteAll\w*|deleteBy\w+|delete|remove|removeById|purge\w*)\s*\(|"
                           r"(?i:\bdelete\s+from\b)")
-_SOFT_DELETE = re.compile(r"(?i)@SQLDelete|@SoftDelete|@Where\s*\(\s*clause\s*=\s*\"[^\"]*delet|deleted_?at|"
+_SOFT_DELETE = prefiltered(r"(?i)@SQLDelete|@SoftDelete|@Where\s*\(\s*clause\s*=\s*\"[^\"]*delet|deleted_?at|"
                           r"\bis_?deleted\b|\barchived\b|\bdeletedFlag\b")
-_CASCADE = re.compile(r"CascadeType\s*\.\s*(?:REMOVE|ALL)\b|orphanRemoval\s*=\s*true|\bcascade\s*=\s*\{?[^)]*REMOVE")
+_CASCADE = prefiltered(r"CascadeType\s*\.\s*(?:REMOVE|ALL)\b|orphanRemoval\s*=\s*true|\bcascade\s*=\s*\{?[^)]*REMOVE")
 _REPO_SUFFIX = r"(?:Repository|Repo|Service|Dao|Store|Manager|Mapper)"
 _LEVELS = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
 

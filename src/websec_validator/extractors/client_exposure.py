@@ -14,16 +14,17 @@ import re
 
 from .base import (CODE_EXT, Extractor, RepoContext, is_doc_or_example, is_example_file,
                    is_placeholder_value, is_test_file)
+from .prefilter import prefiltered
 
 # Browser-inlined env prefixes. `PUBLIC_*` is SvelteKit-only, so it is gated to svelte packages
 # (handled below) — without that gate it matched a non-frontend Fastify backend service's
 # `PUBLIC_*_SESSION_SECRET` (a real server secret correctly kept server-side) → false positive.
-PUBLIC_ENV = re.compile(r"\b(NEXT_PUBLIC_\w+|VITE_\w+|REACT_APP_\w+|GATSBY_\w+|EXPO_PUBLIC_\w+)\b")
-SVELTE_PUBLIC = re.compile(r"\b(PUBLIC_\w{2,})\b")
-SECRETISH = re.compile(r"SECRET|PRIVATE|TOKEN|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|CLIENT_SECRET|CREDENTIAL", re.I)
+PUBLIC_ENV = prefiltered(r"\b(NEXT_PUBLIC_\w+|VITE_\w+|REACT_APP_\w+|GATSBY_\w+|EXPO_PUBLIC_\w+)\b")
+SVELTE_PUBLIC = prefiltered(r"\b(PUBLIC_\w{2,})\b")
+SECRETISH = prefiltered(r"SECRET|PRIVATE|TOKEN|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|CLIENT_SECRET|CREDENTIAL", re.I)
 # Tokens DESIGNED to ship to the browser (write-only analytics/error/feature-flag ingest keys). They
 # match SECRETISH via "TOKEN"/"KEY" but are intended-public — report at INFO, never HIGH.
-ANALYTICS_PUBLIC = re.compile(
+ANALYTICS_PUBLIC = prefiltered(
     r"POSTHOG|USERTOUR|AMPLITUDE|MIXPANEL|SEGMENT|HEAP|HOTJAR|FULLSTORY|INTERCOM|"
     r"GOOGLE_ANALYTICS|\bGA_|\bGTM|GADS|SENTRY_DSN|DATADOG_(?:CLIENT|RUM|APPLICATION)|"
     r"LAUNCHDARKLY_CLIENT|STATSIG_CLIENT|_PUBLISHABLE_KEY|STRIPE_PUBLISHABLE|"
@@ -35,9 +36,9 @@ ANALYTICS_PUBLIC = re.compile(
     r"PUBLISHABLE|MAPBOX|GOOGLE_MAPS|MAPS_API|RECAPTCHA|TURNSTILE|HCAPTCHA|WALLETCONNECT|"
     r"ALGOLIA_SEARCH|ALGOLIA_APP|PUSHER_(?:KEY|CLUSTER)|ABLY_CLIENT|SITE_KEY|_SITE_KEY", re.I)
 # package.json that declares a frontend bundler ⇒ NEXT_PUBLIC_/VITE_/... names there really do ship.
-FRONTEND_DEPS = re.compile(r'"(?:next|vite|react|react-dom|@sveltejs/kit|svelte|@angular/core|gatsby|nuxt|expo|@remix-run/\w+|astro|solid-js|@builder\.io/qwik)"')
-SVELTE_DEPS = re.compile(r'"(?:svelte|@sveltejs/kit)"')
-SERVER_SECRET = re.compile(r"process\.env\.([A-Z0-9_]*(?:SECRET|PRIVATE|TOKEN|PASSWORD|API_?KEY|ACCESS_?KEY)[A-Z0-9_]*)")
+FRONTEND_DEPS = prefiltered(r'"(?:next|vite|react|react-dom|@sveltejs/kit|svelte|@angular/core|gatsby|nuxt|expo|@remix-run/\w+|astro|solid-js|@builder\.io/qwik)"')
+SVELTE_DEPS = prefiltered(r'"(?:svelte|@sveltejs/kit)"')
+SERVER_SECRET = prefiltered(r"process\.env\.([A-Z0-9_]*(?:SECRET|PRIVATE|TOKEN|PASSWORD|API_?KEY|ACCESS_?KEY)[A-Z0-9_]*)")
 
 # VALUE-aware leak detection — hardens the name-based scan above so it survives a benign rename
 # (the REF-PENTEST #3 gap: a real key carried in a non-secret-named public var slips the name scan).
@@ -48,28 +49,28 @@ SERVER_SECRET = re.compile(r"process\.env\.([A-Z0-9_]*(?:SECRET|PRIVATE|TOKEN|PA
 # client-reachable, to add the ships-to-browser angle without duplicating those scanners.
 SECRET_SHAPES = [
     # AWS
-    (re.compile(r"\bda2-[a-z0-9]{26}\b"), "AWS AppSync API key (da2-…)", True),
-    (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "AWS access key id (AKIA)", False),
+    (prefiltered(r"\bda2-[a-z0-9]{26}\b"), "AWS AppSync API key (da2-…)", True),
+    (prefiltered(r"\bAKIA[0-9A-Z]{16}\b"), "AWS access key id (AKIA)", False),
     # GCP / Google
-    (re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"), "Google API key (AIza…)", False),
-    (re.compile(r"""["']type["']\s*:\s*["']service_account["']"""), "GCP service-account credential JSON", False),
+    (prefiltered(r"\bAIza[0-9A-Za-z_\-]{35}\b"), "Google API key (AIza…)", False),
+    (prefiltered(r"""["']type["']\s*:\s*["']service_account["']"""), "GCP service-account credential JSON", False),
     # Azure
-    (re.compile(r"AccountKey=[A-Za-z0-9+/]{86}=="), "Azure Storage account key (AccountKey=…)", False),
-    (re.compile(r"DefaultEndpointsProtocol=https;AccountName="), "Azure Storage connection string", False),
-    (re.compile(r"[?&]sig=[A-Za-z0-9%/+]{43,}&se="), "Azure SAS token (sig=…&se=…)", False),
+    (prefiltered(r"AccountKey=[A-Za-z0-9+/]{86}=="), "Azure Storage account key (AccountKey=…)", False),
+    (prefiltered(r"DefaultEndpointsProtocol=https;AccountName="), "Azure Storage connection string", False),
+    (prefiltered(r"[?&]sig=[A-Za-z0-9%/+]{43,}&se="), "Azure SAS token (sig=…&se=…)", False),
     # cloud-neutral
-    (re.compile(r"-----BEGIN (?:RSA |EC )?PRIVATE KEY-----"), "Private-key PEM block (TLS / SSH / SA key)", False),
-    (re.compile(r"\bsk_live_[0-9A-Za-z]{16,}\b"), "Stripe live secret key (sk_live_…)", False),
-    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b"), "JWT (eyJ…)", False),
+    (prefiltered(r"-----BEGIN (?:RSA |EC )?PRIVATE KEY-----"), "Private-key PEM block (TLS / SSH / SA key)", False),
+    (prefiltered(r"\bsk_live_[0-9A-Za-z]{16,}\b"), "Stripe live secret key (sk_live_…)", False),
+    (prefiltered(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b"), "JWT (eyJ…)", False),
 ]
 # --- Supabase (and Supabase-style) keys carry their trust tier IN the key. The **anon / publishable**
 # key is DESIGNED to ship to the browser and is protected by Row-Level Security → intended-public (the
 # generic-secret scanners flag it as a "JWT" false positive). The **service_role** key bypasses RLS and
 # must NEVER be exposed → a real leak. We decode the JWT `role` claim (or read the `sb_publishable_` /
 # `sb_secret_` prefix of the newer key format) to tell them apart — by VALUE, provider-agnostic. ---
-_JWT_LITERAL = re.compile(r"eyJ[A-Za-z0-9_-]{6,}\.eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{4,}")
-_SB_PUBLISHABLE = re.compile(r"\bsb_publishable_[A-Za-z0-9]{10,}\b")
-_SB_SECRET = re.compile(r"\bsb_secret_[A-Za-z0-9]{10,}\b")
+_JWT_LITERAL = prefiltered(r"eyJ[A-Za-z0-9_-]{6,}\.eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{4,}")
+_SB_PUBLISHABLE = prefiltered(r"\bsb_publishable_[A-Za-z0-9]{10,}\b")
+_SB_SECRET = prefiltered(r"\bsb_secret_[A-Za-z0-9]{10,}\b")
 
 
 def _jwt_payload(tok: str) -> dict | None:
@@ -107,7 +108,7 @@ def _supabase_key_tiers(text: str) -> tuple[bool, bool]:
 # var — e.g. CodeBuild `envFromCfnOutputs: { VITE_APPSYNC_API_KEY: appsyncApiKeyOutput }`. Invisible
 # to every secret scanner because the value isn't in source; it's injected at build time (the exact
 # mechanism that shipped the AppSync key to the browser in REF-PENTEST #3).
-CFN_TO_PUBLIC = re.compile(
+CFN_TO_PUBLIC = prefiltered(
     r"(?:envFromCfnOutputs|buildEnvironment|environmentVariables|partialBuildSpec)"
     r"[\s\S]{0,400}?((?:NEXT_PUBLIC_|VITE_|REACT_APP_|GATSBY_|EXPO_PUBLIC_)\w*)\s*[:=]\s*"
     r"(\w+Output\b|[\w.]+\.value\b|CfnOutput|StringParameter|(?:Fn\.)?importValue|Secret\b)", re.I)

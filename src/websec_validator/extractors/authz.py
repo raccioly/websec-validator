@@ -24,6 +24,7 @@ import re
 from pathlib import Path
 
 from .base import Extractor, RepoContext, is_client_file, is_test_file
+from .prefilter import prefiltered
 from .profiles import service_for
 from .syntax import without_comments, expression_end, in_literal, js_functions
 from .framework_auth import fastapi_guards
@@ -32,7 +33,7 @@ from .spring_security import SpringSecurity
 
 
 # --- Spec-first routes: find the code that actually implements the operation ------------------
-_SPEC_FILE = re.compile(r"\.(?:ya?ml|json)$", re.I)
+_SPEC_FILE = prefiltered(r"\.(?:ya?ml|json)$", re.I)
 
 
 def _is_spec_derived(code_path: str) -> bool:
@@ -88,11 +89,11 @@ def operation_body(text: str, function_name: str, suffix: str) -> str:
 # local binding whose right-hand side does (`const isLoggedIn = sessionHandler.isLoggedInMiddleware`).
 # Role-only names (`isAdmin`) are NOT credited on their own: a role check is not proof that identity
 # was ever established, and over-crediting hides the finding this tool exists to produce.
-_AUTHN_NAME = re.compile(
+_AUTHN_NAME = prefiltered(
     r"auth(?:enticat|oriz)?\w*|login|logged[_-]?in|session|token|jwt|passport|credential|verif\w*user",
     re.I)
-_MW_BINDING = re.compile(r"\b(?:const|let|var)\s+(\w+)\s*=\s*([^;\n]{1,200})")
-_IDENTIFIER = re.compile(r"^[\w.$]+$")
+_MW_BINDING = prefiltered(r"\b(?:const|let|var)\s+(\w+)\s*=\s*([^;\n]{1,200})")
+_IDENTIFIER = prefiltered(r"^[\w.$]+$")
 
 
 def _authn_middleware_names(text: str) -> set:
@@ -274,7 +275,7 @@ WRITE_VERBS = {"POST", "PUT", "PATCH", "DELETE"}
 # silent — mirrors constitution.py's "…and N more" pattern.
 _MAX_ENDPOINT_GUARDS = 5000
 
-GUARD = re.compile(
+GUARD = prefiltered(
     r"requireAuth|requirePermission|requireRole|requireGroupAccess|isAuthenticated|"
     r"@login_required|@jwt_required|@permission_required|@roles_required|ensureAuth|"
     r"withAuth|getServerSession|getToken\s*\(|verifyToken|authMiddleware|@UseGuards|"
@@ -290,7 +291,7 @@ GUARD = re.compile(
 # Inline/manual authn idioms a handler runs at its CALL-SITE (not a wrapper) — credited only when the
 # auth call is paired with a REJECT (401/redirect), so importing an auth util without checking it does
 # NOT credit (that over-credit hid a real Next.js app's unauthenticated /api/auth/seed backdoor).
-INLINE_AUTHN = re.compile(
+INLINE_AUTHN = prefiltered(
     r"await\s+auth\s*\(\s*\)|getServerSession\s*\(|getToken\s*\(|\bauth\s*\(\)\s*;|"
     r"currentUser\s*\(|requireSession\s*\(|await\s+getSession\s*\(|"
     # Supabase `supabase.auth.getUser()` (#188, hardened). Scoped to the `.auth.` namespace: a bare
@@ -300,12 +301,12 @@ INLINE_AUTHN = re.compile(
     # a connexion/Flask app authenticates without a decorator. Still only credited alongside an
     # AUTHN_REJECT, so calling a validator and ignoring its verdict does NOT count as a guard.
     r"\b\w*(?:token|auth|session|jwt)\w*valid\w*\s*\(|\bvalid\w*_?(?:token|auth|session|jwt)\w*\s*\(", re.I)
-AUTHN_REJECT = re.compile(
+AUTHN_REJECT = prefiltered(
     r"\b401\b|Unauthorized|status:\s*40[13]\b|\.status\(\s*40[13]|redirect\([^)]*(?:login|signin|auth)"
     r"|throw\s+new\s+\w*(?:Auth|Unauthorized|Forbidden)|NextResponse\.redirect", re.I)
 
 # a global, path-less auth middleware → everything downstream is protected by default
-GLOBAL_AUTH = re.compile(
+GLOBAL_AUTH = prefiltered(
     r"app\.use\s*\(\s*[\w.]*(?:authenticate|requireAuth|authMiddleware|verifyToken|"
     r"isAuthenticated|jwtMiddleware|ensureAuth)\w*\s*\)", re.I)
 
@@ -314,29 +315,29 @@ GLOBAL_AUTH = re.compile(
 # wrapped in withSuperAdmin/withDealAuth (both `return withAuth(...)`) as missing-auth, because only the
 # literal `withAuth` was in GUARD. We collect guard-ish-NAMED definitions whose FILE carries a real auth
 # signal, then credit any handler that CALLS one of them.
-_GUARDISH_NAME = re.compile(
+_GUARDISH_NAME = prefiltered(
     r"^(?:with|require|ensure|assert|protect|authorize)[A-Za-z]*"
     r"(?:Auth|Admin|Role|Guard|Session|Access|Owner|Member|Tenant|User|Login|Permission|Protected)", re.I)
-_DEF_NAME = re.compile(r"(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s+|const\s+|let\s+|var\s+)([A-Za-z_$][\w$]*)")
+_DEF_NAME = prefiltered(r"(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s+|const\s+|let\s+|var\s+)([A-Za-z_$][\w$]*)")
 # a file that establishes auth (so a guard-ish name defined there is really a guard, not a benign util)
-GUARD_BODY = re.compile(
+GUARD_BODY = prefiltered(
     r"withAuth\b|requireAuth\b|getServerSession\b|getToken\s*\(|\bauth\s*\(\)|verifyToken\b|jwt\.verify"
     r"|getRequest\w*(?:Auth|Session)|status:\s*40[13]\b|\.status\(\s*40[13]\s*\)|Unauthorized|Forbidden", re.I)
 # Fastify guards: a global `addHook('onRequest', authenticate)`, or the hook with the auth call INSIDE
 # an inline arrow body (`addHook('onRequest', async (req,reply)=>{ await verifyJwt(req) })`), or a
 # per-route `{ preHandler: authFn }`.
-FASTIFY_HOOK_AUTH = re.compile(
+FASTIFY_HOOK_AUTH = prefiltered(
     r"addHook\s*\(\s*['\"](?:onRequest|preHandler|preValidation)['\"]\s*,\s*(?:async\s*)?"
     r"(?:[\w.]*(?:auth|verify|require|guard|jwt|session|token)\w*"                       # named fn ref
     r"|\([^)]*\)\s*=>\s*\{[\s\S]{0,300}?(?:auth|verify|require|jwt|session|token|401|unauthor)\w*)", re.I)
-PREHANDLER_AUTH = re.compile(
+PREHANDLER_AUTH = prefiltered(
     r"preHandler\s*:\s*(?:\[[^\]]*)?[\w.]*(?:auth|verify|require|guard|jwt|token|session)\w*", re.I)
 # Secret-bearer guard — a handler that VERIFIES an INBOUND auth header/token against a server secret
 # (`authHeader !== `Bearer ${process.env.CRON_SECRET}``) IS authenticated. Must be inbound: an incoming
 # header READ + a COMPARISON against a secret. Deliberately NOT a bare `Bearer ${x}` (that also matches
 # an OUTBOUND header the handler BUILDS to call a downstream service — the real-repo FN where
 # a real Next.js app's unauthenticated /api/auth/seed backdoor was wrongly credited by `Bearer ${apiKey}`).
-SECRET_BEARER_GUARD = re.compile(
+SECRET_BEARER_GUARD = prefiltered(
     r"(?:req(?:uest)?\.headers?|headers?\.get\s*\(|get\s*\(\s*['\"]authorization|\bauthHeader\b|"
     r"['\"](?:authorization|x-api-key|x-webhook-secret|x-cron-secret)['\"])"
     r"[\s\S]{0,140}?(?:===|!==|==|!=|\.startsWith\s*\(|compare|timingSafeEqual)"
@@ -361,19 +362,19 @@ def _collect_guard_aliases(ctx: RepoContext) -> set:
 # Does a Next.js middleware/proxy file actually enforce AUTH (vs. i18n/headers only)?
 # `auth((req)=>…)` / `withAuth` / `req.auth` / getToken / getServerSession / redirect-to-login /
 # a 401 / Clerk / Supabase updateSession all signal a global auth gate.
-MW_AUTH = re.compile(
+MW_AUTH = prefiltered(
     r"\bauth\s*\(|withAuth\b|req\.auth\b|getToken\s*\(|getServerSession\s*\(|clerkMiddleware|"
     r"updateSession\s*\(|NextResponse\.redirect\([^)]*(?:login|signin)|status:\s*401|"
     r"['\"]Authentication required['\"]", re.I)
 
-PUBLIC_HINT = re.compile(
+PUBLIC_HINT = prefiltered(
     r"/(login|logout|register|signup|signin|health|healthz|ping|status|webhooks?|"
     r"public|\.well-known|robots|favicon|sitemap|callback|refresh|csrf|metrics|"
     # intended-public by convention (real-repo FP audit): waitlist/newsletter signup, OAuth
     # authorization-INITIATION (must be unauthenticated), and SCIM 2.0 discovery (spec-mandated no-auth)
     r"waitlist|newsletter|subscribe|authorize|oauth|ServiceProviderConfig|ResourceTypes|forgot[_-]?password|reset[_-]?password|verify[_-]?email)\b", re.I)
 
-ROLE = re.compile(
+ROLE = prefiltered(
     r"@Roles\s*\(([^)]*)\)|allowedRoles\s*=\s*\[([^\]]*)\]|"
     r"\b(?:role|roles)\b\s*[!=]==?\s*['\"]([\w:.-]+)['\"]|"
     r"has_?[Rr]ole\s*\(\s*['\"]([\w:.-]+)['\"]|"
@@ -381,9 +382,9 @@ ROLE = re.compile(
 
 # F5: a call to a decoder/parser named "unsafe"/"unverified"/"noVerify"/"skipVerify"
 # (e.g. decodeJwtPayloadUnsafe) — dangerous when its result feeds an auth decision.
-UNSAFE_DECODER = re.compile(r"\b([A-Za-z_]\w*(?:[Uu]nsafe|[Uu]nverified|[Nn]o[Vv]erif\w*|[Ss]kip[Vv]erif\w*)\w*)\s*\(")
+UNSAFE_DECODER = prefiltered(r"\b([A-Za-z_]\w*(?:[Uu]nsafe|[Uu]nverified|[Nn]o[Vv]erif\w*|[Ss]kip[Vv]erif\w*)\w*)\s*\(")
 # does this file actually make an auth/identity decision? (so the unsafe decode matters)
-AUTH_CONTEXT = re.compile(
+AUTH_CONTEXT = prefiltered(
     r"require(?:Auth|Admin|Role|Permission)|isAdmin|authoriz|getToken\s*\(|getServerSession|"
     r"req\.auth\b|currentUser|jwt\.(?:decode|verify)|decodeJwt", re.I)
 
@@ -431,36 +432,36 @@ def _unsafe_decoder_sites(text: str, rel: str, suffix: str) -> list[dict]:
 # carries an auth middleware, (3) collect the router FACTORIES it mounts, (4) resolve each factory to
 # its defining file, and (5) BFS the local-import graph from there to mark every route-bearing file
 # composed under an authed mount as guarded — without crossing into a separately-UNAUTHed mount.
-USE_CALL = re.compile(r"(\b[\w.]+)\.use\s*\(")
+USE_CALL = prefiltered(r"(\b[\w.]+)\.use\s*\(")
 # Only a TOP-LEVEL app mount (`app.use`/`server.use`) without auth establishes an UNAUTHED router.
 # An inner `router.use('/sub', createSubRouter())` legitimately omits auth because the parent prefix
 # already applied it (Express runs parent middleware before the sub-router) — counting those as
 # unauthed wrongly excluded inherited sub-routers (routes/feature/sub.ts) from coverage.
-APP_RECEIVER = re.compile(r"(?:^|\.)(?:app|server|application|httpServer|expressApp|api)$", re.I)
+APP_RECEIVER = prefiltered(r"(?:^|\.)(?:app|server|application|httpServer|expressApp|api)$", re.I)
 # an auth middleware appearing in a mount arg list (a local guard const like `apiAuth`, a factory
 # like `authMiddleware({...})`, or a named guard). Deliberately NOT matching `authenticatedWriteRateLimit`.
-MOUNT_AUTH = re.compile(
+MOUNT_AUTH = prefiltered(
     r"\bauthMiddleware\b|\brequireAuth\b|\brequireAdmin\b|\brequireRole\b|\brequirePermission\b|"
     r"\brequireTenantContext\b|\bensureAuth\w*|\bisAuthenticated\b|\bverifyToken\b|\bjwtMiddleware\b|"
     r"\bauthenticate\b|passport\.authenticate|\b[A-Za-z_]\w*Auth\b|\bauth\b\s*[,)]", re.I)
-FACTORY_CALL = re.compile(r"\b((?:create|make|build|register|mount|init|setup|use)\w*(?:Router|Routes)|\w+Router)\s*\(")
-FACTORY_DEF = re.compile(
+FACTORY_CALL = prefiltered(r"\b((?:create|make|build|register|mount|init|setup|use)\w*(?:Router|Routes)|\w+Router)\s*\(")
+FACTORY_DEF = prefiltered(
     r"(?:export\s+)?(?:async\s+)?function\s+((?:create|make|build|register|mount|init|setup)\w*(?:Router|Routes)|\w+Router)\b"
     r"|(?:export\s+)?(?:const|let|var)\s+((?:create|make|build|register|mount|init|setup)\w*(?:Router|Routes)|\w+Router)\s*[:=]")
-IMPORT_REL = re.compile(r"""(?:from\s*|require\s*\(\s*|import\s*\(\s*)['"](\.[^'"]+)['"]""")
-ROUTE_MARK = re.compile(
+IMPORT_REL = prefiltered(r"""(?:from\s*|require\s*\(\s*|import\s*\(\s*)['"](\.[^'"]+)['"]""")
+ROUTE_MARK = prefiltered(
     r"\.(?:get|post|put|patch|delete|all|options|head)\s*\(|\.route\s*\(|\brouter\b|FastifyInstance"
     r"|@(?:Get|Post|Put|Patch|Delete|Controller)\(", re.I)
 # Project-specific auth helpers the in-file GUARD list misses — a getter that returns an auth state
 # (e.g. Next's `getRequestSessionAuth()` → fail-closed) or a named auth-failure response. Required
 # to clear the packages/web proxy handlers that ARE authenticated. Conservative: name must read as an
 # auth/token/session getter or an explicit auth-failure helper, so a benign util isn't mistaken for one.
-CUSTOM_GUARD = re.compile(
+CUSTOM_GUARD = prefiltered(
     r"\bget(?:Request)?\w*(?:Auth|Token|Session)\w*\s*\(|\brequire\w*(?:Auth|Token|Session)\w*\s*\("
     r"|\bensure\w*(?:Auth|Session)\w*\s*\(|\bassert\w*(?:Auth|Session)\w*\s*\("
     r"|[A-Za-z]\w*Auth(?:Failure|Required)Response\b", re.I)
 _IMPORT_EXTS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
-NEXT_ROUTE = re.compile(r"(?:^|/)route\.[cm]?[jt]sx?$|(?:^|/)api/.*\.[cm]?[jt]sx?$", re.I)
+NEXT_ROUTE = prefiltered(r"(?:^|/)route\.[cm]?[jt]sx?$|(?:^|/)api/.*\.[cm]?[jt]sx?$", re.I)
 
 # --- Path-scoped STANDALONE guard mount (the other dominant Express pattern, real-repo FP: two
 # field-report backends flagged 116 + 36 guarded routes as missing-auth). Auth is applied to a PREFIX on
@@ -470,11 +471,11 @@ NEXT_ROUTE = re.compile(r"(?:^|/)route\.[cm]?[jt]sx?$|(?:^|/)api/.*\.[cm]?[jt]sx
 # Express runs middleware in SOURCE ORDER, so a router instance mounted AFTER a covering guard mount is
 # protected (and one mounted BEFORE it — e.g. public /api/auth/login — is not). The factory logic above
 # misses this because neither call carries BOTH a path+auth and a factory-call.
-_PATH_ARG = re.compile(r"^\s*['\"](/[^'\"]*)['\"]\s*,(.*)$", re.S)      # `'/prefix', <rest>`
-_BARE_IDENT = re.compile(r"^\s*([A-Za-z_]\w*)\s*$")                     # a lone identifier arg
-_ROUTER_IDENT = re.compile(r"(?:Routes?|Router)$")                     # names a router instance
-_NAMED_IMPORTS = re.compile(r"""import\s+(?:(\w+)\s*,?\s*)?(?:\{([^}]*)\})?\s*from\s*['"](\.[^'"]+)['"]""")
-_REQUIRE_IMPORTS = re.compile(r"""(?:const|let|var)\s+(?:(\w+)|\{([^}]*)\})\s*=\s*require\s*\(\s*['"](\.[^'"]+)['"]""")
+_PATH_ARG = prefiltered(r"^\s*['\"](/[^'\"]*)['\"]\s*,(.*)$", re.S)      # `'/prefix', <rest>`
+_BARE_IDENT = prefiltered(r"^\s*([A-Za-z_]\w*)\s*$")                     # a lone identifier arg
+_ROUTER_IDENT = prefiltered(r"(?:Routes?|Router)$")                     # names a router instance
+_NAMED_IMPORTS = prefiltered(r"""import\s+(?:(\w+)\s*,?\s*)?(?:\{([^}]*)\})?\s*from\s*['"](\.[^'"]+)['"]""")
+_REQUIRE_IMPORTS = prefiltered(r"""(?:const|let|var)\s+(?:(\w+)|\{([^}]*)\})\s*=\s*require\s*\(\s*['"](\.[^'"]+)['"]""")
 
 
 def _import_name_map(importer_rel: str, text: str, rel_set: set) -> dict:

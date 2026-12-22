@@ -22,7 +22,8 @@ import re
 
 from .base import is_doc_or_example, is_example_file, is_test_file
 from .jvm import balanced_end, build_module, mask_literals, module_depends_on
-from .syntax import split_arguments, without_comments
+from .prefilter import prefiltered
+from .syntax import reuse_derived, split_arguments, without_comments
 
 JVM = {".java", ".kt", ".kts"}
 BRACE = JVM | {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}
@@ -48,6 +49,7 @@ def _source(ctx, path, rel: str, text: str):
 
 
 # --------------------------------------------------------------------------- function bodies
+@reuse_derived
 def brace_functions(masked: str) -> list[tuple[str, int, int, int]]:
     """(name, start, body_open, body_end) for brace-language functions (Java, Kotlin, JS/TS)."""
     out = []
@@ -95,13 +97,13 @@ def _scopes(suffix: str, clean: str, masked: str) -> list[tuple[str, int, int]]:
 
 # --------------------------------------------------------------------------- #261
 _BUILDER = r"(?:RestClient|WebClient)\s*\.\s*Builder"
-_BEAN = re.compile(r"@Bean\b")
-_SCOPE_PROTO = re.compile(r"@(?:[\w.]*\.)?Scope\s*\([^)]*prototype", re.I)
-_BUILDER_JAVA = re.compile(r"\b" + _BUILDER + r"\s+(\w+)\s*(?=[,);])")
-_BUILDER_KOTLIN = re.compile(r"\b(\w+)\s*:\s*" + _BUILDER + r"\b(?!\s*=)")
+_BEAN = prefiltered(r"@Bean\b")
+_SCOPE_PROTO = prefiltered(r"@(?:[\w.]*\.)?Scope\s*\([^)]*prototype", re.I)
+_BUILDER_JAVA = prefiltered(r"\b" + _BUILDER + r"\s+(\w+)\s*(?=[,);])")
+_BUILDER_KOTLIN = prefiltered(r"\b(\w+)\s*:\s*" + _BUILDER + r"\b(?!\s*=)")
 _MUTATORS = ("defaultHeader", "defaultHeaders", "defaultRequest", "baseUrl", "requestInterceptor",
              "requestInterceptors", "defaultCookie", "defaultCookies")
-_CREDENTIALISH = re.compile(r"auth|token|secret|key|internal|password|bearer|credential|cookie", re.I)
+_CREDENTIALISH = prefiltered(r"auth|token|secret|key|internal|password|bearer|credential|cookie", re.I)
 
 
 def singleton_builder_beans(ctx, sources: list[tuple[str, str, str]]) -> dict[str, str]:
@@ -174,17 +176,17 @@ def shared_builder_mutation(rel: str, clean: str, masked: str, singleton: str | 
 
 
 # --------------------------------------------------------------------------- #263
-_PARSED = re.compile(r"(?:URI\s*\.\s*create|new\s+URI|new\s+URL|\bURI|\bURL|urlparse|urlsplit|"
+_PARSED = prefiltered(r"(?:URI\s*\.\s*create|new\s+URI|new\s+URL|\bURI|\bURL|urlparse|urlsplit|"
                      r"UriComponentsBuilder\s*\.\s*fromUriString|fromHttpUrl|Uri\s*\.\s*parse)\s*\(\s*(\w+)\s*\)")
-_HOST_READ = re.compile(r"get(?:Host|Authority)\s*\(\s*\)|\.hostname\b|\.netloc\b|\.host\b|\.getHostName\s*\(")
-_ALLOW_TEST = re.compile(r"\.\s*contains\s*\(|\bin\s+[\w.]+|\.\s*has\s*\(|\.\s*includes\s*\(|\.\s*endsWith\s*\(|"
+_HOST_READ = prefiltered(r"get(?:Host|Authority)\s*\(\s*\)|\.hostname\b|\.netloc\b|\.host\b|\.getHostName\s*\(")
+_ALLOW_TEST = prefiltered(r"\.\s*contains\s*\(|\bin\s+[\w.]+|\.\s*has\s*\(|\.\s*includes\s*\(|\.\s*endsWith\s*\(|"
                          r"\.\s*equals(?:IgnoreCase)?\s*\(|allow|whitelist|permit|trusted", re.I)
-_OUTBOUND = re.compile(
+_OUTBOUND = prefiltered(
     r"\.\s*uri\s*\(|\bgetForObject\s*\(|\bgetForEntity\s*\(|\bpostForObject\s*\(|\bpostForEntity\s*\(|"
     r"\bpostForLocation\s*\(|\bexchange\s*\(|\bnew\s+URL\s*\(|HttpRequest\s*\.\s*newBuilder\s*\(|"
     r"\brequests\s*\.\s*(?:get|post|put|patch|delete|head|request)\s*\(|\bhttpx\s*\.\s*(?:get|post|put|patch|delete|head|request)\s*\(|"
     r"\burlopen\s*\(|\bfetch\s*\(|\baxios(?:\s*\.\s*(?:get|post|put|patch|delete|request))?\s*\(|\bgot\s*\(")
-_JOIN = re.compile(r"\.\s*resolve\s*\(|\burljoin\s*\(|\bnew\s+URL\s*\([^,()]+,")
+_JOIN = prefiltered(r"\.\s*resolve\s*\(|\burljoin\s*\(|\bnew\s+URL\s*\([^,()]+,")
 
 
 def _first_arg(clean: str, masked: str, opening: int) -> str:
@@ -255,11 +257,11 @@ def allowlist_bypass(rel: str, clean: str, masked: str, suffix: str) -> list[dic
 
 # --------------------------------------------------------------------------- #264
 _TENANT_WORDS = r"(?:tenant|org|organization|workspace|client|company|account|group|team)"
-_TENANT_VAR = re.compile(r"\b(\w*" + _TENANT_WORDS + r"(?:Id|_id|ID))\b")
-_TENANT_COLUMN = re.compile(r"(?i)\b\w*" + _TENANT_WORDS + r"_?id\b")
-_PREDICATE_CALL = re.compile(r"\.\s*(?:equal|eq|where|andWhere|and|is|in|filter|exclude|addCriteria)\s*\(|"
+_TENANT_VAR = prefiltered(r"\b(\w*" + _TENANT_WORDS + r"(?:Id|_id|ID))\b")
+_TENANT_COLUMN = prefiltered(r"(?i)\b\w*" + _TENANT_WORDS + r"_?id\b")
+_PREDICATE_CALL = prefiltered(r"\.\s*(?:equal|eq|where|andWhere|and|is|in|filter|exclude|addCriteria)\s*\(|"
                              r"Criteria|Predicate|Specification|\bQ\s*\(")
-_SQL_PREDICATE = re.compile(
+_SQL_PREDICATE = prefiltered(
     r"(?i)(?:\b(?:and|where|or)\b[^\"'`]*\b\w*" + _TENANT_WORDS + r"_?id\b\s*(?:=|<>|!=|\bin\b|\blike\b)"
     r"|\b\w*" + _TENANT_WORDS + r"_?id\b\s*(?:=|<>|!=)\s*(?:\?|:\w+|\$\d+|@\w+|#\{)|"
     r"#\w*" + _TENANT_WORDS + r"_?id\s*=\s*:)")   # `clientId=` in a URL builder is not a predicate
@@ -391,11 +393,11 @@ def _optional_tenant_filter_python(rel: str, clean: str) -> list[dict]:
 
 
 # --------------------------------------------------------------------------- #267
-_FILTER_CLASS = re.compile(
+_FILTER_CLASS = prefiltered(
     r"\b(?:class|object)\s+\w+[^{;=]*?(?:\bextends\b|\bimplements\b|:)[^{;=]*?\b(?:OncePerRequestFilter|GenericFilterBean|"
     r"HandlerInterceptor|AsyncHandlerInterceptor|HandlerInterceptorAdapter|WebFilter|GlobalFilter|Filter|"
     r"AbstractAuthenticationProcessingFilter|BasicAuthenticationFilter)\b")
-_CONFIG_FIELD = re.compile(r"@Value\s*\(|@ConfigurationProperties|getenv\s*\(|getProperty\s*\(|Environment\b")
+_CONFIG_FIELD = prefiltered(r"@Value\s*\(|@ConfigurationProperties|getenv\s*\(|getProperty\s*\(|Environment\b")
 _BLANK_TEST = (
     r"{v}\s*==\s*null\s*\|\|\s*{v}\s*\.\s*(?:isBlank|isEmpty|trim\s*\(\s*\)\s*\.\s*isEmpty)\s*\(\s*\)",
     r"{v}\s*==\s*null\b",
@@ -404,9 +406,9 @@ _BLANK_TEST = (
     r"(?:StringUtils|Strings)\s*\.\s*(?:isBlank|isEmpty)\s*\(\s*{v}\s*\)",
     r"{v}\s*\.\s*length\s*(?:\(\s*\))?\s*==\s*0",
 )
-_PASS_THROUGH = re.compile(r"\bchain\s*\.\s*(?:doFilter|filter)\s*\(|\bfilterChain\s*\.\s*(?:doFilter|filter)\s*\(|"
+_PASS_THROUGH = prefiltered(r"\bchain\s*\.\s*(?:doFilter|filter)\s*\(|\bfilterChain\s*\.\s*(?:doFilter|filter)\s*\(|"
                            r"\.\s*doFilter\s*\(|\breturn\s+true\b|\breturn\s+chain\s*\.\s*filter")
-_TOKENISH = re.compile(r"(?i)token|secret|key|password|credential|signature")
+_TOKENISH = prefiltered(r"(?i)token|secret|key|password|credential|signature")
 
 
 def fail_open_token_filter(rel: str, clean: str, masked: str) -> list[dict]:
@@ -461,10 +463,10 @@ def fail_open_token_filter(rel: str, clean: str, masked: str) -> list[dict]:
 
 
 # --------------------------------------------------------------------------- #268
-_PLACEHOLDER = re.compile(r"\\?\$\{\s*([A-Za-z0-9_.\-]+)\s*:([^${}\n]*)\}")
-_SECRETISH = re.compile(r"(?i)secret|token|password|passwd|api[-_.]?key|signing|private[-_.]?key|credential|"
+_PLACEHOLDER = prefiltered(r"\\?\$\{\s*([A-Za-z0-9_.\-]+)\s*:([^${}\n]*)\}")
+_SECRETISH = prefiltered(r"(?i)secret|token|password|passwd|api[-_.]?key|signing|private[-_.]?key|credential|"
                         r"encryption[-_.]?key|hmac")
-_SIGNING = re.compile(r"(?i)secret|signing|jwt|token|private[-_.]?key|hmac|encryption")
+_SIGNING = prefiltered(r"(?i)secret|signing|jwt|token|private[-_.]?key|hmac|encryption")
 _NAME_WORDS = {"pull", "ref", "reference", "namespace", "mount", "volume", "manager", "store", "vault"}
 _BENIGN_LAST = {"url", "uri", "ttl", "expiry", "expiration", "expires", "timeout", "header", "headers", "name", "prefix",
                 "suffix", "type", "path", "file", "enabled", "length", "size", "validity", "seconds", "minutes", "hours",
@@ -473,7 +475,7 @@ _BENIGN_LAST = {"url", "uri", "ttl", "expiry", "expiration", "expires", "timeout
                 "policy", "claim", "claims", "scope", "scopes", "role", "roles", "alias", "store", "provider", "key-id",
                 "kid", "version", "label", "text", "message", "pattern", "regex", "attribute", "realm", "salt-length",
                 "iterations", "rounds", "strength", "refresh", "lifetime", "age", "duration", "interval"}
-_DEV_PROFILE = re.compile(r"(?i)(?:^|[/\\])(?:application|bootstrap)[-_](?:local|dev|development|test|tests|testing|ci|docker|demo|sandbox)\.")
+_DEV_PROFILE = prefiltered(r"(?i)(?:^|[/\\])(?:application|bootstrap)[-_](?:local|dev|development|test|tests|testing|ci|docker|demo|sandbox)\.")
 
 
 def secret_placeholder_defaults(rel: str, clean: str, comment_prefix: str | None) -> list[dict]:
@@ -513,22 +515,22 @@ def secret_placeholder_defaults(rel: str, clean: str, comment_prefix: str | None
 
 
 # --------------------------------------------------------------------------- #262
-_STORED_URL = re.compile(r"(\w+)\s*\.\s*(?:get)?(\w*(?:[uU]rl|URL|[uU]ri|[eE]ndpoint|[hH]ost|[wW]ebhook|"
+_STORED_URL = prefiltered(r"(\w+)\s*\.\s*(?:get)?(\w*(?:[uU]rl|URL|[uU]ri|[eE]ndpoint|[hH]ost|[wW]ebhook|"
                          r"_url|_uri|_endpoint|_host)\w*)\s*(?:\(\s*\))?")
-_REPO_READ = re.compile(
+_REPO_READ = prefiltered(
     r"\b(?:findById|findOne\w*|findFirst\w*|findBy\w+|getById|getReferenceById|get\w*ById|findUnique\w*|findByPk|"
     r"find_one|find_by_\w+|get_object_or_404|first|objects\s*\.\s*(?:get|filter)|session\s*\.\s*get|query\s*\.\s*get|"
     r"filter_by|orElseThrow|selectOne)\b")
 _CRED_FIELD = r"(?:get)?\w*(?:[tT]oken|[sS]ecret|[pP]assword|[aA]pi_?[kK]ey|[cC]redential|[kK]ey|_token|_secret|_password|_key)\w*"
-_AUTH_SINK = re.compile(r"Authorization|Bearer|X-Api-Key|X-API-KEY|api-key|setBearerAuth|setBasicAuth|\bauth\s*=|"
+_AUTH_SINK = prefiltered(r"Authorization|Bearer|X-Api-Key|X-API-KEY|api-key|setBearerAuth|setBasicAuth|\bauth\s*=|"
                         r"\bheaders?\b", re.I)
-_VALIDATION = re.compile(r"(?i)allow|valid|isSafe|ssrf|whitelist|blocklist|denylist|isPrivate|isInternal|guard|"
+_VALIDATION = prefiltered(r"(?i)allow|valid|isSafe|ssrf|whitelist|blocklist|denylist|isPrivate|isInternal|guard|"
                          r"sanitiz|assertPublic|checkHost")
-_WRITE_MARK = re.compile(r"@(?:Put|Post|Patch)Mapping|@(?:app|router|bp|blueprint|api)\s*\.\s*(?:put|post|patch)\b|"
+_WRITE_MARK = prefiltered(r"@(?:Put|Post|Patch)Mapping|@(?:app|router|bp|blueprint|api)\s*\.\s*(?:put|post|patch)\b|"
                          r"\b(?:router|app)\s*\.\s*(?:put|post|patch)\s*\(|methods\s*=\s*\[[^\]]*(?:PUT|POST|PATCH)|"
                          r"@api_view|def\s+(?:put|patch|post|update|create)\b|RequestMethod\.(?:POST|PUT|PATCH)")
-_BODY_MARK = re.compile(r"@RequestBody|request\.(?:json|data|POST)|req\.body|\bbody\b", re.I)
-_SAVE_MARK = re.compile(r"\.\s*(?:save|saveAndFlush|persist|update|insert|upsert|create|findOneAndUpdate|updateOne)\s*\(|"
+_BODY_MARK = prefiltered(r"@RequestBody|request\.(?:json|data|POST)|req\.body|\bbody\b", re.I)
+_SAVE_MARK = prefiltered(r"\.\s*(?:save|saveAndFlush|persist|update|insert|upsert|create|findOneAndUpdate|updateOne)\s*\(|"
                         r"\.save\b|objects\s*\.\s*(?:create|update)")
 
 

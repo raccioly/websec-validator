@@ -241,7 +241,7 @@
           {
             "requirementId": "FR-001",
             "file": "src/websec_validator/extractors/base.py",
-            "line": 394
+            "line": 396
           },
           {
             "requirementId": "FR-004",
@@ -346,6 +346,75 @@
             "line": 145
           }
         ]
+      }
+    },
+    {
+      "specId": "websec.large-monorepo-scans",
+      "path": "specs/003-large-monorepo-scans/spec.md",
+      "reviewed": {
+        "lifecycle": {
+          "approval": "draft",
+          "delivery": "planned",
+          "context": "current",
+          "retirementReason": null,
+          "storage": "working_tree",
+          "persistenceModel": null
+        },
+        "relations": {
+          "extends": [],
+          "duplicates": [],
+          "conflictsWith": [],
+          "supersedes": [],
+          "supersededBy": []
+        },
+        "scope": {
+          "canonicalDocs": []
+        },
+        "reconciliation": {
+          "lastReviewedRevision": null,
+          "outcomes": []
+        }
+      },
+      "intent": {
+        "requirements": [
+          "websec.large-monorepo-scans#FR-001",
+          "websec.large-monorepo-scans#FR-002",
+          "websec.large-monorepo-scans#FR-003",
+          "websec.large-monorepo-scans#FR-004",
+          "websec.large-monorepo-scans#FR-005",
+          "websec.large-monorepo-scans#FR-006",
+          "websec.large-monorepo-scans#FR-007",
+          "websec.large-monorepo-scans#FR-008",
+          "websec.large-monorepo-scans#FR-009",
+          "websec.large-monorepo-scans#FR-010",
+          "websec.large-monorepo-scans#FR-011",
+          "websec.large-monorepo-scans#FR-012",
+          "websec.large-monorepo-scans#SC-001",
+          "websec.large-monorepo-scans#SC-002",
+          "websec.large-monorepo-scans#SC-003"
+        ]
+      },
+      "observed": {
+        "artifacts": [
+          {
+            "path": "specs/003-large-monorepo-scans/spec.md",
+            "digest": "sha256:fa9805a4a113e515e316d201ada94689e4b4d5260d0ad3ec83b45e127283b877"
+          },
+          {
+            "path": "specs/003-large-monorepo-scans/plan.md",
+            "digest": "sha256:93b18d474c8f431cf66d0532eed09b83ce21616235bb86367ee78e91e0eb221f"
+          },
+          {
+            "path": "specs/003-large-monorepo-scans/tasks.md",
+            "digest": "sha256:817412d7d98b3b297777a81adaba0893c747c6cb256447342228754b3d342b01"
+          }
+        ],
+        "taskCompletion": {
+          "checked": 5,
+          "total": 17
+        },
+        "implementationEvidence": [],
+        "testEvidence": []
       }
     }
   ],

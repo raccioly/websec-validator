@@ -39,52 +39,53 @@ from __future__ import annotations
 import re
 
 from .base import Extractor, RepoContext
+from .prefilter import prefiltered
 
 # --- Security-critical sink values, classified by blast radius (severity ∝ irreversibility) ---
-SINK_MONEY = re.compile(
+SINK_MONEY = prefiltered(
     r"\b(?:wallet|receive|receiving|deposit|recipient|payout|beneficiary|payment|destination|payee)[_-]?address\b"
     r"|\bwalletAddress\b|\btoAddress\b|\bpayTo\b|\bpayee\b|\brouting[_-]?number\b|\baccount[_-]?number\b"
     r"|\biban\b|\bswift[_-]?code\b|\bsort[_-]?code\b|\b0x[0-9a-fA-F]{40}\b"
     r"|crypto.{0,12}address|blockchain.{0,12}address", re.I)
-SINK_CREDENTIAL = re.compile(
+SINK_CREDENTIAL = prefiltered(
     r"\b(?:totp|2fa|mfa|authenticator)[_-]?(?:seed|secret|key)\b|\botpauth://"
     r"|\b(?:recovery|seed|mnemonic)[_-]?phrase\b|\bmnemonic\b|\bprivate[_-]?key\b|\brecovery[_-]?code\b"
     r"|\b(?:api|license|license|access)[_-]?key\b|\bclient[_-]?secret\b", re.I)
-SINK_CONFIG = re.compile(
+SINK_CONFIG = prefiltered(
     r"\bwebhook[_-]?url\b|\bcallback[_-]?url\b|\bdns[_-]?record\b|\bnameserver\b|\bcname[_-]?record\b"
     r"|\binvoice[\s\S]{0,18}(?:account|iban|instructions|number)\b", re.I)
 
 # --- Sink-role signals: the value is demonstrably SEEN/COPIED/LINKED (data-flow gate) ---
-QR_SIGNAL = re.compile(r"\bqr[\s_-]?code\b|QRCode|react-qr|qrcode\.react|toDataURL\(", re.I)
-CLIPBOARD = re.compile(r"navigator\.clipboard|clipboard\.writeText|copyToClipboard|useCopyToClipboard"
+QR_SIGNAL = prefiltered(r"\bqr[\s_-]?code\b|QRCode|react-qr|qrcode\.react|toDataURL\(", re.I)
+CLIPBOARD = prefiltered(r"navigator\.clipboard|clipboard\.writeText|copyToClipboard|useCopyToClipboard"
                        r"|writeText\(|execCommand\(\s*['\"]copy")
-HREF_SINK = re.compile(r"href=\{|href=['\"](?:tel:|mailto:|bitcoin:|ethereum:|lightning:)"
+HREF_SINK = prefiltered(r"href=\{|href=['\"](?:tel:|mailto:|bitcoin:|ethereum:|lightning:)"
                        r"|\b(?:to|toAddress|recipient|amount|payee)\s*=\s*\{")
 # A concrete security-critical VALUE (not just a matching field NAME) — an eth address, IBAN, TOTP URI,
 # PEM key, xpub. Lets a money sink require an act-on-it signal (copy/QR/href OR a real value) so a nav
 # label / boolean `*Configured` prop / progress number that merely shares a keyword doesn't false-fire.
-VALUE_SHAPE = re.compile(
+VALUE_SHAPE = prefiltered(
     r"\b0x[0-9a-fA-F]{40}\b|\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b|otpauth://|-----BEGIN|\bxpub[0-9A-Za-z]{20}", re.I)
 # An INTENDED one-time secret reveal (create-an-API-key / OAuth-client-secret dialog shown once) — a
 # designed pattern, not a man-in-the-browser defect; don't flag it as tamperable-display.
-ONE_TIME_REVEAL = re.compile(
+ONE_TIME_REVEAL = prefiltered(
     r"shown?\s+(?:only\s+)?once|only\s+be\s+shown\s+once|cannot\s+be\s+(?:retrieved|shown|recovered)\s+again"
     r"|won'?t\s+be\s+(?:shown|able\s+to\s+see)\s+(?:it\s+)?again|save\s+(?:this|it|your\s+[\w-]+)\s+(?:now|somewhere)"
     r"|copy\s+(?:it|this|your)\s+[\w-]+\s+now|store\s+(?:it|this)\s+securely", re.I)
 # #2 — the sink value arrives over a client-side round-trip the browser (and a MitB) can intercept,
 # rather than being server-rendered. A newly-added client fetch for a once-server-rendered value is a
 # regression in itself (manufactures a tamper vector).
-CLIENT_FETCH = re.compile(r"\bfetch\(|\baxios\b|useSWR\b|useQuery\b|useLazyQuery\b|\$\.(?:ajax|get|post)\b"
+CLIENT_FETCH = prefiltered(r"\bfetch\(|\baxios\b|useSWR\b|useQuery\b|useLazyQuery\b|\$\.(?:ajax|get|post)\b"
                           r"|XMLHttpRequest|\.get\(['\"]/(?:api|v\d)|graphql\b", re.I)
 
 # Layer A — strict CSP detection (kept self-contained; transport_security.py owns the baseline audit)
-CSP_PRESENT = re.compile(r"Content-Security-Policy|contentSecurityPolicy", re.I)
-CSP_SCRIPT_SELF = re.compile(r"script-src[^;'\"]*'self'", re.I)
-CSP_NONCE = re.compile(r"'nonce-|nonce-\$\{|\bstrict-dynamic\b", re.I)
-CSP_UNSAFE = re.compile(r"'unsafe-(?:inline|eval)'", re.I)
+CSP_PRESENT = prefiltered(r"Content-Security-Policy|contentSecurityPolicy", re.I)
+CSP_SCRIPT_SELF = prefiltered(r"script-src[^;'\"]*'self'", re.I)
+CSP_NONCE = prefiltered(r"'nonce-|nonce-\$\{|\bstrict-dynamic\b", re.I)
+CSP_UNSAFE = prefiltered(r"'unsafe-(?:inline|eval)'", re.I)
 
 # Layer B — out-of-band trust anchor detection
-OOB_ANCHOR = re.compile(
+OOB_ANCHOR = prefiltered(
     r"safety[_-]?code|safetyCode|fingerprint|identicon|blockie|jazzicon|emoji[_-]?code"
     r"|out[_-]of[_-]band|toChecksumAddress|getAddress\(|checksumAddress|\beip[_-]?55\b|verifyAddress"
     r"|address[_-]?verif|verif\w*[_-]?address|sendVerificationEmail|canonical[_-]?address|mod[_-]?97", re.I)
@@ -92,13 +93,13 @@ OOB_ANCHOR = re.compile(
 # #7 — a fingerprint / safety-code derived from a TRUNCATED hash is grindable offline. Flag a hash/HMAC
 # sliced to a small char count (hex → 4 bits/char, so .slice(0,12) ≈ 48 bits < the 60-bit floor), or a
 # *code variable sliced short. Heuristic robustness note, not a deterministic vuln.
-WEAK_FINGERPRINT = re.compile(
+WEAK_FINGERPRINT = prefiltered(
     r"(?:sha256|sha1|sha512|md5|createHash|createHmac|\bhmac\b|digest)\b[\s\S]{0,90}?"
     r"\.(?:slice|substring|substr)\(\s*0\s*,\s*([1-9]|1[0-4])\b"
     r"|(?:safety|finger|verif|short|otp)[_-]?code\b[\s\S]{0,50}?\.(?:slice|substring|substr)\(\s*0\s*,\s*([1-9]|1[0-4])\b",
     re.I)
 # #8 — dishonest control framing: a CLIENT-side check asserted to be unbeatable. Genuine finding.
-OVERCLAIM = re.compile(
+OVERCLAIM = prefiltered(
     r"tamper[\s_-]?proof|tamper[\s_-]?resistant|mitb[\s_-]?proof|man-in-the-browser[\s_-]?proof"
     r"|impossible to (?:tamper|forge|fake|intercept)|cryptographically (?:guaranteed|proven|secure)"
     # 'modified'/'intercepted' dropped — they match benign UI copy ('🔒 System roles cannot be modified',
@@ -109,9 +110,9 @@ OVERCLAIM = re.compile(
 # exploitable when the socket authenticates via an AMBIENT COOKIE the browser auto-attaches
 # cross-origin. A token in the connection payload / subprotocol, stored origin-scoped, is NOT
 # exploitable (SOP blocks a cross-origin page from reading it).
-WS_USAGE = re.compile(r"new\s+WebSocket\(|socket\.io|graphql-ws|subscriptions-transport-ws|appsync-realtime"
+WS_USAGE = prefiltered(r"new\s+WebSocket\(|socket\.io|graphql-ws|subscriptions-transport-ws|appsync-realtime"
                       r"|\bwss?://", re.I)
-WS_COOKIE_AUTH = re.compile(r"withCredentials\s*:\s*true|credentials\s*:\s*['\"]include['\"]"
+WS_COOKIE_AUTH = prefiltered(r"withCredentials\s*:\s*true|credentials\s*:\s*['\"]include['\"]"
                             # `ws` needs a non-letter before it: `ws\b` alone matched the end of "Windows"
                             # in a nearby comment (#202, hardened). `socket` keeps substring matching so
                             # `socketUrl` / `createSocket` near the cookie read still count.

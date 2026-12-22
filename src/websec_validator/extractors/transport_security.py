@@ -21,33 +21,34 @@ import ast
 import re
 
 from .base import Extractor, RepoContext, is_script_file, is_test_file
+from .prefilter import prefiltered
 from .profiles import manifest_paths, node_metadata, service_for
 from .syntax import call_expression, in_literal, js_functions, split_arguments, without_comments
 from . import django_responses
 
-CSP_ANY = re.compile(r"Content-Security-Policy|contentSecurityPolicy|helmet[\s\S]{0,40}?\bcsp\b"
+CSP_ANY = prefiltered(r"Content-Security-Policy|contentSecurityPolicy|helmet[\s\S]{0,40}?\bcsp\b"
                      r"|useCspNonce|cspDirectives", re.I)
-CSP_SCRIPT_SELF = re.compile(r"script-src[^;'\"]*'self'", re.I)
-CSP_NONCE = re.compile(r"'nonce-|nonce-\$\{|\bstrict-dynamic\b", re.I)
-CSP_UNSAFE = re.compile(r"'unsafe-(?:inline|eval)'", re.I)
-INLINE_HANDLER = re.compile(r"\son(?:click|load|error|mouseover|submit)\s*=\s*['\"]", re.I)
+CSP_SCRIPT_SELF = prefiltered(r"script-src[^;'\"]*'self'", re.I)
+CSP_NONCE = prefiltered(r"'nonce-|nonce-\$\{|\bstrict-dynamic\b", re.I)
+CSP_UNSAFE = prefiltered(r"'unsafe-(?:inline|eval)'", re.I)
+INLINE_HANDLER = prefiltered(r"\son(?:click|load|error|mouseover|submit)\s*=\s*['\"]", re.I)
 
-HSTS_ANY = re.compile(r"Strict-Transport-Security|helmet[\s\S]{0,40}?\bhsts\b|\bhsts\s*[:=]"
+HSTS_ANY = prefiltered(r"Strict-Transport-Security|helmet[\s\S]{0,40}?\bhsts\b|\bhsts\s*[:=]"
                       r"|max-age=\d+[\s\S]{0,40}?includeSubDomains", re.I)
-HSTS_SUBDOMAINS = re.compile(r"includeSubDomains", re.I)
-HSTS_PRELOAD = re.compile(r"\bpreload\b", re.I)
+HSTS_SUBDOMAINS = prefiltered(r"includeSubDomains", re.I)
+HSTS_PRELOAD = prefiltered(r"\bpreload\b", re.I)
 
 # A file that looks like it serves the API surface (vs the HTML/document/app shell). Used only to
 # spot the "HSTS on /api but not the page" partial-coverage smell — heuristic, framed as "verify".
-API_SCOPED = re.compile(r"(?:^|/)(?:api|routes?|server|lambda|handler|functions?|controllers?)(?:/|\.|$)", re.I)
-HTML_SURFACE = re.compile(r"\.(?:html|vue|svelte|astro)$|index\.html", re.I)
+API_SCOPED = prefiltered(r"(?:^|/)(?:api|routes?|server|lambda|handler|functions?|controllers?)(?:/|\.|$)", re.I)
+HTML_SURFACE = prefiltered(r"\.(?:html|vue|svelte|astro)$|index\.html", re.I)
 # HTML built/served in CODE (a Worker / server-rendered app emitting template-literal HTML) — so CSP
 # applies even with no frontend framework. This is the gap that missed a Cloudflare Worker's CSP.
-HTML_CONTENT = re.compile(r"<!DOCTYPE\s+html|<html[\s>]|text/html|res\.send\(\s*[`'\"]\s*<|c\.html\(", re.I)
+HTML_CONTENT = prefiltered(r"<!DOCTYPE\s+html|<html[\s>]|text/html|res\.send\(\s*[`'\"]\s*<|c\.html\(", re.I)
 # A construct that SERVES bytes over HTTP (vs merely building an HTML string and writing it to a file).
 # This is what separates a real browser-facing surface from a Python/CLI report generator — the latter
 # emits `<!DOCTYPE html>` into a file with no serving verb, so it must NOT trigger CSP/clickjacking leads.
-SERVE_VERB = re.compile(
+SERVE_VERB = prefiltered(
     r"\b(?:new\s+Response|res\.(?:send|write|end|render|type)|reply\.(?:send|type|code|header)"
     r"|HttpResponse|make_response|self\.wfile\.write|start_response|sendFile|c\.html)\s*\(", re.I)
 # React/JSX can render native views or be a reusable library. Browser renderer
@@ -55,34 +56,34 @@ SERVE_VERB = re.compile(
 # proves that the repository is deployed as a website.
 FRONTEND_FW = {"next", "nextjs", "vue", "nuxt", "svelte", "sveltekit", "angular", "astro", "remix", "solid"}
 BROWSER_RENDERERS = {"react-dom", "react-native-web"}
-BROWSER_DOM = re.compile(r"\bdocument\.(?:getElementById|querySelector(?:All)?|createElement|write)\s*\(")
+BROWSER_DOM = prefiltered(r"\bdocument\.(?:getElementById|querySelector(?:All)?|createElement|write)\s*\(")
 # CORS misconfiguration — the high-impact form is an Allow-Origin that REFLECTS the request Origin (or
 # `*`) TOGETHER with Allow-Credentials:true, which lets any site read authenticated responses.
-CORS_REFLECT = re.compile(
+CORS_REFLECT = prefiltered(
     r"Access-Control-Allow-Origin['\"]?\s*[,:][^,\n)]{0,60}(?:req\.|request\.|headers?\.origin|get\s*\(\s*['\"]origin|\borigin\b)"
     r"|cors\s*\(\s*\{[^}]*origin\s*:\s*true|origin\s*:\s*(?:true|function|\(origin)|reflectOrigin|originReflect", re.I)
-CORS_WILDCARD = re.compile(r"Access-Control-Allow-Origin['\"]?\s*[,:]\s*['\"]\*['\"]|\borigin\s*:\s*['\"]\*['\"]", re.I)
-CORS_CREDS = re.compile(r"Access-Control-Allow-Credentials['\"]?\s*[,:]\s*['\"]?true|credentials\s*:\s*true", re.I)
+CORS_WILDCARD = prefiltered(r"Access-Control-Allow-Origin['\"]?\s*[,:]\s*['\"]\*['\"]|\borigin\s*:\s*['\"]\*['\"]", re.I)
+CORS_CREDS = prefiltered(r"Access-Control-Allow-Credentials['\"]?\s*[,:]\s*['\"]?true|credentials\s*:\s*true", re.I)
 # an external <script src="https://…"> with no Subresource-Integrity (supply-chain: a CDN compromise
 # runs arbitrary JS in your origin). Only meaningful in code that emits HTML.
-EXT_SCRIPT = re.compile(r"<script\b[^>]*\ssrc\s*=\s*['\"]https?://[^'\"]+['\"][^>]*>", re.I)
-SRI_OK = re.compile(r"\bintegrity\s*=", re.I)
+EXT_SCRIPT = prefiltered(r"<script\b[^>]*\ssrc\s*=\s*['\"]https?://[^'\"]+['\"][^>]*>", re.I)
+SRI_OK = prefiltered(r"\bintegrity\s*=", re.I)
 # a Next.js config that defines security headers via headers()
-NEXT_HEADERS_FN = re.compile(r"async\s+headers\s*\(|\bheaders\s*\(\s*\)\s*\{|key\s*:\s*['\"](?:Content-Security-Policy|X-Frame-Options|Strict-Transport-Security|X-Content-Type-Options)['\"]", re.I)
-NEXT_CSP = re.compile(r"Content-Security-Policy", re.I)
-NEXT_XFO = re.compile(r"X-Frame-Options|frame-ancestors", re.I)
+NEXT_HEADERS_FN = prefiltered(r"async\s+headers\s*\(|\bheaders\s*\(\s*\)\s*\{|key\s*:\s*['\"](?:Content-Security-Policy|X-Frame-Options|Strict-Transport-Security|X-Content-Type-Options)['\"]", re.I)
+NEXT_CSP = prefiltered(r"Content-Security-Policy", re.I)
+NEXT_XFO = prefiltered(r"X-Frame-Options|frame-ancestors", re.I)
 
 # Clickjacking defense — X-Frame-Options OR a CSP `frame-ancestors` directive OR helmet's frameguard.
 # Framework-agnostic baseline (parallels CSP/HSTS): if a web surface sets NEITHER, the app is framable
 # and vulnerable to UI-redress. `frame-ancestors` is the modern control, XFO the legacy fallback.
-CLICKJACK_GUARD = re.compile(r"X-Frame-Options|frame-ancestors|frameguard\b|frameGuard\b|xFrameOptions", re.I)
+CLICKJACK_GUARD = prefiltered(r"X-Frame-Options|frame-ancestors|frameguard\b|frameGuard\b|xFrameOptions", re.I)
 # Anti-CSRF plumbing — a token library / middleware / the token field itself. Presence (anywhere in the
 # repo) says the team is handling CSRF; absence on a COOKIE-auth app with no SameSite is the lead.
-CSRF_LIB = re.compile(
+CSRF_LIB = prefiltered(
     r"\bcsurf\b|csrf-csrf|@fastify/csrf|\blusca\b|edge-csrf|next-csrf|\bcsrf_?token\b|csrfToken|xsrf|"
     r"CsrfViewMiddleware|csrf_protect|protect_from_forgery|X-CSRF-Token|X-XSRF-TOKEN|SameSite\s*=\s*Strict", re.I)
 
-_TLS_DISABLE_ALWAYS = re.compile(
+_TLS_DISABLE_ALWAYS = prefiltered(
     r"\bNODE_TLS_REJECT_UNAUTHORIZED\s*[:=]\s*['\"]?0['\"]?"
     r"|\brejectUnauthorized\s*:\s*false\b"
     r"|\bInsecureSkipVerify\s*:\s*true\b"
@@ -101,7 +102,7 @@ _PY_HTTP_CTORS = {
     ("urllib3", "httpsconnectionpool"),
 }
 _PY_HTTP_CTOR_NAMES = {name for _, name in _PY_HTTP_CTORS}
-_TLS_PY_SAME_LINE_FALLBACK = re.compile(
+_TLS_PY_SAME_LINE_FALLBACK = prefiltered(
     r"\b(?:requests|httpx|aiohttp|urllib3)\.[A-Za-z_]\w*\([^\n]*\bverify\s*=\s*False\b"
 )
 

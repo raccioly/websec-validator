@@ -22,34 +22,35 @@ from __future__ import annotations
 import re
 
 from .base import Extractor, RepoContext, is_client_file, is_test_file
+from .prefilter import prefiltered
 from .syntax import without_comments, call_expression, server_file, direct_call
 
 # --- unsigned-cookie authorization ---
-COOKIE_AUTHZ_READ = re.compile(
+COOKIE_AUTHZ_READ = prefiltered(
     r"(?:cookies?\.get|req\.cookies|getCookie|cookieStore\.get)\s*\(?\s*['\"]"
     r"([\w-]*(?:access|role|admin|allow|auth|tier|perm|priv|level|scope|tenant|clerk-user)[\w-]*)['\"]", re.I)
-AUTHZ_GATE = re.compile(
+AUTHZ_GATE = prefiltered(
     r"\b403\b|status\s*\(\s*40[13]|\.redirect\s*\([^)]*(?:login|signin|default|unauthorized|forbidden)"
     r"|[!=]==\s*['\"](?:full|admin|allowed|true|owner)|normalizeAccess|accessLevel|hasAccess|requireFull|denyAccess", re.I)
-COOKIE_VERIFY = re.compile(
+COOKIE_VERIFY = prefiltered(
     r"jwtVerify|jwt\.verify|verifyToken|verifyCookie|\bhmac\b|timingSafeEqual|unseal|\bdecrypt\b"
     r"|signed\s*:\s*true|cookie-signature|verifySignature|getServerSession", re.I)
 
 # --- claim → authz decision ---
-AUTHZ_FN = re.compile(
+AUTHZ_FN = prefiltered(
     r"function\s+(?:can|authorize|check|assert)\w*|(?:const|let)\s+(?:can|authorize|check)\w*\s*=\s*"
     r"|\bcan[A-Z]\w*\s*\(|\bauthoriz\w*\s*\(|visibilit|buildVisibility|accessControl|ACL\b", re.I)
 # a profile-ish claim taken from the JWT BODY / request identity (vs a server-resolved record)
-CLAIM_SRC = re.compile(
+CLAIM_SRC = prefiltered(
     r"jwtPayload\s*\[\s*['\"](?:office|role|roles|group|org|department|tenant|plan|tier|scope)"
     r"|payload\.(?:office|role|group|org|department|tenant)\b"
     r"|claims?\s*[\[.]\s*['\"]?(?:office|role|group|org|department|tenant)"
     r"|\.tenant(?:Office|Role|Group|Plan)\b|req\.(?:user|auth)\.(?:office|role|group|org|department)\b", re.I)
-CLAIM_COMPARE = re.compile(r"[!=]==|\.(?:includes|has|some)\s*\(|\bin\s+\[", re.I)
+CLAIM_COMPARE = prefiltered(r"[!=]==|\.(?:includes|has|some)\s*\(|\bin\s+\[", re.I)
 
 # --- transaction-local RLS context ---
-SET_CONFIG_LOCAL = re.compile(r"set_config\s*\(\s*['\"]app\.[\w.]+['\"]\s*,[^,()]+,\s*true\s*\)", re.I)
-IN_TRANSACTION = re.compile(
+SET_CONFIG_LOCAL = prefiltered(r"set_config\s*\(\s*['\"]app\.[\w.]+['\"]\s*,[^,()]+,\s*true\s*\)", re.I)
+IN_TRANSACTION = prefiltered(
     r"\bBEGIN\b|\bSTART\s+TRANSACTION\b|\.transaction\s*\(|withTransaction|db\.transaction|\btx\b\.|\btrx\b\.|\bBEGIN;|"
     r"transaction\s*\(\s*async", re.I)
 

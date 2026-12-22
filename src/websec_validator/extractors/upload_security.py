@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 
 from .base import Extractor, RepoContext, is_client_file, is_test_file
+from .prefilter import prefiltered
 from .syntax import call_expression, direct_call, expression_end, in_literal, js_functions, split_arguments, without_comments
 from .syntax import object_properties as _object_properties
 from .python_uploads import analyze as python_uploads, MAX_SOURCE_BYTES, MAX_NODES, MAX_BINDINGS
@@ -23,27 +24,27 @@ from . import assigned_flow
 
 MAX_PYTHON_TOTAL_BYTES = 8 * 1024 * 1024
 
-UPLOAD_MARK = re.compile(r"\bmulter\b|req\.files?\b|multipart/form-data|formidable|busboy|fileFilter"
+UPLOAD_MARK = prefiltered(r"\bmulter\b|req\.files?\b|multipart/form-data|formidable|busboy|fileFilter"
                          r"|uploadMedia|presignedPost|\.upload\s*\(", re.I)
-DENY_LIST = re.compile(r"isExecutableMimeType|blockedMimeTypes|blacklist|deny[_-]?list|forbidden(?:Ext|Mime)|isBlocked", re.I)
+DENY_LIST = prefiltered(r"isExecutableMimeType|blockedMimeTypes|blacklist|deny[_-]?list|forbidden(?:Ext|Mime)|isBlocked", re.I)
 # positive allow-list, ideally by sniffed bytes (file-type / magic detection), not by declared type.
 # `ACCEPTED_*` / `acceptedMimeTypes` is the same intent under a different name (was missed → FP).
-ALLOW_LIST = re.compile(r"isAllowedMediaType|allowedMimeTypes|allow[_-]?list|whitelist|ALLOWED_(?:MIME|TYPES|EXT)"
+ALLOW_LIST = prefiltered(r"isAllowedMediaType|allowedMimeTypes|allow[_-]?list|whitelist|ALLOWED_(?:MIME|TYPES|EXT)"
                         r"|ACCEPTED_(?:MIME|TYPES?|EXT)|accepted(?:Mime|File|Content)?(?:Types?|Extensions?)"
                         r"|\bfile-type\b|fileTypeFrom|magic[_-]?byte|detectContentType|\.fromBuffer\b|sniff", re.I)
-FILENAME_SOURCE = re.compile(r'\b(?:(?:req|request)\.files?(?:\.[\w$]+|\[\d+\])*|file)\.(?:originalname|originalName|name)\b')
-FILENAME_STORAGE = re.compile(r'\b(?:[\w$]+\.)?(?:store|save|putObject|upload|writeFile|writeFileSync|createWriteStream)\s*\(')
-TRUST_CLIENT_MIME = re.compile(r"(?:\b(?:req|request)\.files?(?:\.[\w$]+)*|\bfile)\.mimetype\b|headers\[['\"]content-type['\"]\]", re.I)
-ACCEPT_SVG = re.compile(r"image/svg\+xml|['\"]svg['\"]", re.I)
+FILENAME_SOURCE = prefiltered(r'\b(?:(?:req|request)\.files?(?:\.[\w$]+|\[\d+\])*|file)\.(?:originalname|originalName|name)\b')
+FILENAME_STORAGE = prefiltered(r'\b(?:[\w$]+\.)?(?:store|save|putObject|upload|writeFile|writeFileSync|createWriteStream)\s*\(')
+TRUST_CLIENT_MIME = prefiltered(r"(?:\b(?:req|request)\.files?(?:\.[\w$]+)*|\bfile)\.mimetype\b|headers\[['\"]content-type['\"]\]", re.I)
+ACCEPT_SVG = prefiltered(r"image/svg\+xml|['\"]svg['\"]", re.I)
 # file-serving: streaming a STORED/PROXIED object back to the client. Tightened to genuine
 # file-bytes sinks — the old rule matched a bare `getObject` token (a local coercion helper) and a
 # Prometheus `res.set('Content-Type', registry.contentType)` (the /metrics endpoint), both FPs.
-SERVE_FILE = re.compile(r"res\.sendFile|\.sendFile\s*\(|\.getObject\s*\(|createReadStream|proxyMedia"
+SERVE_FILE = prefiltered(r"res\.sendFile|\.sendFile\s*\(|\.getObject\s*\(|createReadStream|proxyMedia"
                         r"|streamObject|\.pipe\s*\(\s*res\b|fs\.createReadStream", re.I)
-NOSNIFF = re.compile(r"nosniff", re.I)
+NOSNIFF = prefiltered(r"nosniff", re.I)
 # `Content-Disposition: attachment` fully defeats the MIME-sniff→stored-XSS vector (the browser
 # downloads instead of rendering), so a serve site that sets it is SAFE even without nosniff.
-ATTACHMENT = re.compile(r"attachment\s*;|disposition[^,;]{0,30}attachment|['\"]attachment['\"]|buildContentDisposition", re.I)
+ATTACHMENT = prefiltered(r"attachment\s*;|disposition[^,;]{0,30}attachment|['\"]attachment['\"]|buildContentDisposition", re.I)
 
 
 def _response_file_sites(source: str) -> list[dict]:

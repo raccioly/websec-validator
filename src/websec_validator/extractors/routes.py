@@ -26,6 +26,7 @@ import tempfile
 from pathlib import Path
 
 from .base import SKIP_DIRS, Extractor, RepoContext, is_script_file, is_test_file, path_in_skip_dir, role_path
+from .prefilter import prefiltered
 from .profiles import service_for
 from .django_urls import analyze as analyze_django_urls
 from .connexion_routes import analyze as analyze_connexion
@@ -74,7 +75,7 @@ WRITE_VERBS = {"POST", "PUT", "PATCH", "DELETE"}
 # every one a fixture). base.is_test_file covers tests/fixtures/e2e/etc.; this adds the
 # example/sample/demo dir conventions locally (deliberately NOT base._SCRIPT_FILE — that also
 # matches scripts//tools//migrations/, where a real internal server CAN legitimately live).
-_FIXTURE_DIR = re.compile(r"(?:^|/)(?:examples?|samples?|demos?|demo[-_][\w.-]+)/", re.I)
+_FIXTURE_DIR = prefiltered(r"(?:^|/)(?:examples?|samples?|demos?|demo[-_][\w.-]+)/", re.I)
 
 
 def _is_fixture_route(code_path: str, root=None) -> bool:
@@ -88,18 +89,18 @@ def _is_fixture_route(code_path: str, root=None) -> bool:
 EXCLUDE_GLOBS = "*.test.ts,*.test.tsx,*.spec.ts,*.test.js,*.spec.js,*_test.go,*_test.py,test_*.py,*.stories.tsx"
 
 # param-name heuristics → attack class
-SSRF_NAMES = re.compile(r"^(url|uri|link|domain|host|endpoint|webhook|feed|rss|image|img|src|proxy|fetch|target|origin|site|address)s?$", re.I)
-REDIRECT_NAMES = re.compile(r"^(redirect|redirect_?uri|next|return|return_?url|callback|continue|dest|destination|goto)s?$", re.I)
-TRAVERSAL_NAMES = re.compile(r"^(file|filename|filepath|path|dir|folder|template|name|key|attachment|download|doc)s?$", re.I)
+SSRF_NAMES = prefiltered(r"^(url|uri|link|domain|host|endpoint|webhook|feed|rss|image|img|src|proxy|fetch|target|origin|site|address)s?$", re.I)
+REDIRECT_NAMES = prefiltered(r"^(redirect|redirect_?uri|next|return|return_?url|callback|continue|dest|destination|goto)s?$", re.I)
+TRAVERSAL_NAMES = prefiltered(r"^(file|filename|filepath|path|dir|folder|template|name|key|attachment|download|doc)s?$", re.I)
 
 TEMPLATED = ("BASE_URL", "localhost", "127.0.0.1", "${", "{{")
-ASSET_GLOB = re.compile(r"\*\.\w+")
+ASSET_GLOB = prefiltered(r"\*\.\w+")
 
 # A route whose source file is a vendored/third-party API SPEC (OpenAPI/Swagger/GraphQL
 # schema), not an app handler. Noir parses these and emits their paths as if the app
 # served them — which on a repo that vendors e.g. a 16k-line swagger turns ~15 real
 # findings into hundreds of phantom ones. We split these out as informational.
-SPEC_PATH = re.compile(
+SPEC_PATH = prefiltered(
     r"\.(?:ya?ml|graphql|gql|raml)$"                                  # spec file formats
     r"|(?:^|/)(?:node_modules|vendor|vendored|third[_-]?party|examples?|schemas?"
     r"|(?:docs?|documentation)[\w-]*)/"                               # vendor/docs/schema dirs
@@ -112,7 +113,7 @@ def _is_spec_derived(code_path: str) -> bool:
 
 # A truly VENDORED spec lives under deps/build output; an app's OWN OpenAPI spec (a connexion / spec-first
 # app like VAmPI, whose openapi3.yml IS the route list) sits in the source tree and IS implemented.
-_VENDOR_DIR = re.compile(
+_VENDOR_DIR = prefiltered(
     r"(?:^|/)(?:node_modules|vendor|vendored|third[_-]?party|\.venv|venv|site-packages|dist|build|\.next|out)/", re.I)
 
 
@@ -123,7 +124,7 @@ _VENDOR_DIR = re.compile(
 # Server ROUTE DEFINITIONS — unambiguous receivers only. Deliberately NOT `api.`/`route.`/`server.`:
 # `const api = axios.create(); api.get('/x')` is the idiomatic frontend CLIENT call, so `api.get`
 # must NOT read as a server route (that was the bug that let the React api-client files survive).
-SERVER_ROUTE_MARK = re.compile(
+SERVER_ROUTE_MARK = prefiltered(
     r"\b(?:router|app|fastify|blueprint|bp)\s*\.\s*(?:get|post|put|patch|delete|use|all|options|route)\s*\("
     r"|@(?:Get|Post|Put|Patch|Delete|Controller)\("
     r"|@(?:app|router|bp|blueprint)\.(?:route|get|post|put|patch|delete)\b"
@@ -137,18 +138,18 @@ SERVER_ROUTE_MARK = re.compile(
     r"|def\s+(?:handler|lambda_handler)\s*\(", re.I)
 # A server FRAMEWORK import/construction — its presence means the file IS server-side even if it also
 # calls an axios-ish instance (a route handler that forwards to another service), so don't drop it.
-SERVER_IMPORT = re.compile(
+SERVER_IMPORT = prefiltered(
     r"from\s+['\"](?:express|fastify|koa|@hapi/hapi|@nestjs/[\w-]+)['\"]|require\(\s*['\"](?:express|fastify|koa)['\"]"
     r"|from\s+(?:flask|fastapi|django|aiohttp|starlette)\b|import\s+(?:flask|fastapi)\b"
     r"|\bexpress\s*\(\s*\)|\bRouter\s*\(\s*\)|new\s+Hono\(|FastAPI\s*\(|Flask\s*\(", re.I)
 # A frontend API CLIENT — an axios instance (imported or created) called by verb, RTK-Query/react-query,
 # or an import of a local `./client` module. `import { api } from './client'; api.get(...)` is the tell.
-CLIENT_API_MARK = re.compile(
+CLIENT_API_MARK = prefiltered(
     r"\bimport\s+axios|\baxios\.(?:create|get|post|put|patch|delete)\b|from\s+['\"]@tanstack"
     r"|useQuery\s*\(|useMutation\s*\(|createApi\s*\(|fetchBaseQuery|['\"]use client['\"]"
     r"|\b(?:api|apiClient|http|httpClient|client|axiosInstance|instance)\s*\.\s*(?:get|post|put|patch|delete)\s*\("
     r"|from\s+['\"][^'\"]*/client['\"]", re.I)
-_NONCODE_ROUTE = re.compile(r"(?:^|/)_(?:redirects|headers)$|\.(?:toml|txt|md)$|(?:^|/)public/", re.I)
+_NONCODE_ROUTE = prefiltered(r"(?:^|/)_(?:redirects|headers)$|\.(?:toml|txt|md)$|(?:^|/)public/", re.I)
 
 
 def _looks_nonserver_route(code_path: str, ctx) -> bool:
@@ -284,12 +285,12 @@ def _normalize_noir(eps: list) -> tuple:
 # ~1 endpoint; this fills the gap. Matches `<obj>.<verb>('/path', handler)` for ANY object name, and
 # Hono's `<obj>.on('METHOD','/path')`. The leading-'/' on the path is the FP guard — so `arr.get('x')`
 # / `el.on('click')` / `cache.get('k')` are NOT mistaken for routes.
-ROUTER_CALL = re.compile(
+ROUTER_CALL = prefiltered(
     r"\b\w+\.(get|post|put|patch|delete|head|options|all)\s*\(\s*['\"`](/[^'\"`]*)['\"`]", re.I)
-ROUTER_ON = re.compile(r"\b\w+\.on\s*\(\s*['\"]([A-Za-z]+)['\"]\s*,\s*['\"`](/[^'\"`]*)['\"`]")
+ROUTER_ON = prefiltered(r"\b\w+\.on\s*\(\s*['\"]([A-Za-z]+)['\"]\s*,\s*['\"`](/[^'\"`]*)['\"`]")
 # "handler-ish" signatures — ONLY for the coverage-confidence warning (handlers >> routes ⇒ discovery
 # likely incomplete). Express (req,res), Hono/itty (c)=>, Workers fetch entrypoints.
-HANDLER_SIG = re.compile(
+HANDLER_SIG = prefiltered(
     r"\(\s*req\s*,\s*res\b|\(\s*request\s*,\s*(?:res|reply|env|ctx|context)\b|\(\s*c\s*\)\s*=>"
     r"|async\s*\(\s*c\s*\)|\(\s*ctx\s*\)\s*=>|export\s+default\s*\{[^}]*\bfetch\b"
     r"|addEventListener\(\s*['\"]fetch['\"]|Deno\.serve\s*\(", re.I)
@@ -297,8 +298,8 @@ HANDLER_SIG = re.compile(
 # Supabase Edge Functions: a supabase/functions/<name>/index.ts with a Deno.serve (or deno-std serve)
 # handler is an HTTP endpoint at /functions/v1/<name>. Noir + the regex frameworks don't model
 # Deno.serve, so without this every edge function is INVISIBLE (0 routes → no authz/tenant/probes).
-_EDGE_INDEX = re.compile(r"supabase/functions/([^/]+)/index\.[tj]s$", re.I)
-_DENO_METHOD = re.compile(r"req\.method\s*(?:!==?|===?)\s*['\"]([A-Za-z]+)['\"]")
+_EDGE_INDEX = prefiltered(r"supabase/functions/([^/]+)/index\.[tj]s$", re.I)
+_DENO_METHOD = prefiltered(r"req\.method\s*(?:!==?|===?)\s*['\"]([A-Za-z]+)['\"]")
 
 
 def _supabase_edge_routes(ctx: RepoContext) -> list:
@@ -325,19 +326,19 @@ def _supabase_edge_routes(ctx: RepoContext) -> list:
 # compares against (`req.url === '/x'`, `pathname === '/x'`, `case '/x':`, `.startsWith('/x')`).
 # When no path literal is recoverable, emit ONE catch-all `/*` with a coverage note (honest: "a raw
 # server lives here, map its routes by hand") rather than staying invisible.
-_RAW_SERVER_SIG = re.compile(
+_RAW_SERVER_SIG = prefiltered(
     r"\b(?:https?\.)?createServer\s*\(|"                 # node:http / node:https .createServer(
     r"\bBun\.serve\s*\(|"                                 # Bun.serve({...})
     r"\bBaseHTTPRequestHandler\b|"                        # python http.server
     r"\b(?:HTTPServer|ThreadingHTTPServer)\s*\(", re.I)   # python http.server bind
 # `!==` counts too: `if (req.method !== 'GET') return 405` names the one method the handler serves.
-_RAW_METHOD_JS = re.compile(r"\breq(?:uest)?\.method\s*(?:!==?|===?)\s*['\"]([A-Za-z]+)['\"]")
-_RAW_METHOD_PY = re.compile(r"\bdef\s+do_([A-Z]+)\s*\(")   # BaseHTTPRequestHandler do_GET/do_POST/...
-_RAW_PATH = re.compile(
+_RAW_METHOD_JS = prefiltered(r"\breq(?:uest)?\.method\s*(?:!==?|===?)\s*['\"]([A-Za-z]+)['\"]")
+_RAW_METHOD_PY = prefiltered(r"\bdef\s+do_([A-Z]+)\s*\(")   # BaseHTTPRequestHandler do_GET/do_POST/...
+_RAW_PATH = prefiltered(
     r"(?:req(?:uest)?\.url|pathname|\.path|url)\s*(?:===?|==|\.startsWith\s*\()\s*['\"](/[^'\"]*)['\"]"
     r"|\bcase\s+['\"](/[^'\"]*)['\"]")
-_REQUEST_NAME = re.compile(r"\b(?:req|request)\b")
-_ASSERTION_CALL = re.compile(r"\b(?:assert(?:\s*\.\s*[A-Za-z]+)?|expect)\s*\(")
+_REQUEST_NAME = prefiltered(r"\b(?:req|request)\b")
+_ASSERTION_CALL = prefiltered(r"\b(?:assert(?:\s*\.\s*[A-Za-z]+)?|expect)\s*\(")
 
 
 def _raw_path_from_request(text: str, start: int) -> bool:
@@ -380,7 +381,7 @@ def _raw_path_from_request(text: str, start: int) -> bool:
 # Hand-rolled-handler evidence: the raw node/http response API + request dispatch. Guards against
 # `http.createServer(expressApp)` — a FRAMEWORK app handed to createServer, whose real routes Noir
 # already found; without this we'd stamp a phantom `/*` on top of a mapped Express/Connect app.
-_RAW_HANDLER_HINT = re.compile(
+_RAW_HANDLER_HINT = prefiltered(
     r"\bres(?:ponse)?\.(?:writeHead|end|write)\s*\(|"
     r"\breq(?:uest)?\.(?:url|method)\b|"
     r"\bBun\.serve\s*\(\s*\{[\s\S]*?\bfetch\b")
@@ -434,14 +435,14 @@ def _raw_server_routes(ctx: RepoContext) -> list:
 # a whole serverless backend went 0-routes/unprobed — incl. `FunctionUrlConfig: AuthType: NONE` PUBLIC
 # endpoints serving sensitive data (real-repo FN: a real repo's dashboard, a real SAM backend's ~28
 # handlers + AuthType:NONE LLM endpoints). Stdlib only — a bounded line/regex parse, not a YAML lib.
-_SAM_FN = re.compile(r"Type:\s*AWS::Serverless::Function")
-_SAM_HANDLER = re.compile(r"\bHandler:\s*([^\s#]+)")
-_SAM_CODEURI = re.compile(r"\bCodeUri:\s*([^\s#]+)")
-_SAM_GLOBAL_CODEURI = re.compile(r"Globals:[\s\S]{0,1200}?\bFunction:[\s\S]{0,800}?\bCodeUri:\s*([^\s#]+)")
-_SAM_AUTHTYPE = re.compile(r"FunctionUrlConfig:[\s\S]{0,240}?AuthType:\s*([A-Za-z_]+)")
-_SAM_API_EVENT = re.compile(r"Type:\s*(?:Api|HttpApi)\b([\s\S]{0,300}?)(?=Type:\s*\w|\Z)")
-_SAM_PATH = re.compile(r"\bPath:\s*([^\s#]+)")
-_SAM_METHOD = re.compile(r"\bMethod:\s*([^\s#]+)")
+_SAM_FN = prefiltered(r"Type:\s*AWS::Serverless::Function")
+_SAM_HANDLER = prefiltered(r"\bHandler:\s*([^\s#]+)")
+_SAM_CODEURI = prefiltered(r"\bCodeUri:\s*([^\s#]+)")
+_SAM_GLOBAL_CODEURI = prefiltered(r"Globals:[\s\S]{0,1200}?\bFunction:[\s\S]{0,800}?\bCodeUri:\s*([^\s#]+)")
+_SAM_AUTHTYPE = prefiltered(r"FunctionUrlConfig:[\s\S]{0,240}?AuthType:\s*([A-Za-z_]+)")
+_SAM_API_EVENT = prefiltered(r"Type:\s*(?:Api|HttpApi)\b([\s\S]{0,300}?)(?=Type:\s*\w|\Z)")
+_SAM_PATH = prefiltered(r"\bPath:\s*([^\s#]+)")
+_SAM_METHOD = prefiltered(r"\bMethod:\s*([^\s#]+)")
 _HANDLER_EXTS = (".py", ".ts", ".js", ".mjs", ".tsx", ".rb", ".go")
 
 
@@ -542,9 +543,9 @@ def _fallback(ctx: RepoContext) -> list:
     return out
 
 
-_NEXT_SERVER_DIRECTIVE = re.compile(r"^\s*(['\"])use server\1\s*;?")
-_NEXT_CLIENT_DIRECTIVE = re.compile(r"^\s*(['\"])use client\1\s*;?")
-_NEXT_ACTION_EXPORT = re.compile(
+_NEXT_SERVER_DIRECTIVE = prefiltered(r"^\s*(['\"])use server\1\s*;?")
+_NEXT_CLIENT_DIRECTIVE = prefiltered(r"^\s*(['\"])use client\1\s*;?")
+_NEXT_ACTION_EXPORT = prefiltered(
     r"export\s+(?:async\s+function\s+([A-Za-z_$][\w$]*)\s*\(|"
     r"(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*async\s*(?:\(|[A-Za-z_$][\w$]*\s*=>))")
 _NEXT_ACTION_SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".mjs"}

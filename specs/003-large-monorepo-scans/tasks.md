@@ -1,0 +1,33 @@
+# Tasks: Large monorepo scans
+
+## Phase 1 - Same results, less time (US4)
+
+- [x] T001 Generate a repeatable large repository in `scripts/generate-large-repo.py`
+- [x] T002 Check repeated reads with one `lstat` in `src/websec_validator/extractors/base.py` (FR-006)
+- [x] T003 Index file patterns and reuse derived text in `base.py`, `syntax.py` and `jvm.py`
+- [x] T004 Skip searches that cannot match in `extractors/prefilter.py` (FR-007)
+- [x] T005 Prove an identical ledger against 0.28.0 (SC-003)
+
+## Phase 2 - Complete scan or a clear warning (US2)
+
+- [ ] T006 Raise the ceiling and compute the recommended value (FR-004)
+- [ ] T007 Report read failures instead of parse errors in `openapi.py` and `extractors/profiles.py` (FR-005)
+
+## Phase 3 - Scoped scan (US1)
+
+- [ ] T008 Limit routes and configuration findings to the selection (FR-001)
+- [ ] T009 Read authentication evidence from the whole service (FR-002)
+- [ ] T010 Add `--only-changed` and the Action inputs (FR-003)
+- [ ] T011 Separate "not evaluated" from "no longer observed" in `baseline.py` (FR-011)
+
+## Phase 4 - Fewer wrong leads (US3)
+
+- [ ] T012 Resolve module dependencies and parent POMs, own chain first (FR-008)
+- [ ] T013 Group undecided routes for each service (FR-009)
+- [ ] T014 Ignore numeric parameters in the agent-shell check (FR-010)
+
+## Phase 5 - Documentation and proof
+
+- [ ] T015 Document the large repository setup in the README, the guides and `action.yml` (FR-012)
+- [ ] T016 Compare old and new results on the reference repositories (SC-002)
+- [ ] T017 Measure the generated repository before and after (SC-001)

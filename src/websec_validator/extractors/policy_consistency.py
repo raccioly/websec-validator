@@ -21,17 +21,18 @@ from __future__ import annotations
 import re
 
 from .base import Extractor, RepoContext
+from .prefilter import prefiltered
 
-PW_FIELD = re.compile(r"\b(?:password|passwd|pwd|newPassword|new_password|currentPassword)\b", re.I)
+PW_FIELD = prefiltered(r"\b(?:password|passwd|pwd|newPassword|new_password|currentPassword)\b", re.I)
 # a window only counts as a *policy* block if it actually validates (not just references the field)
-VALIDATION_SIGNAL = re.compile(
+VALIDATION_SIGNAL = prefiltered(
     r"\.min\(|minLength|\.matches\(|\.regex\(|\.pattern\(|RegExp|isStrongPassword|@MinLength|@Matches"
     r"|\.length\s*[<>=]|\bjoi\b|\bzod\b|\byup\b|z\.string|Joi\.|express-validator|body\(|check\(", re.I)
 
 # character-class REQUIREMENT signals. Lookahead `(?=.*[A-Z])` is the canonical "require this class"
 # idiom and is unambiguous; we also read express-validator option counts and explicit min length.
 _LA = r"\(\?=[^)]{0,40}"
-_RE_MIN = re.compile(r"\.min\(\s*(\d{1,3})|minLength\s*[:=]\s*(\d{1,3})|@MinLength\(\s*(\d{1,3})"
+_RE_MIN = prefiltered(r"\.min\(\s*(\d{1,3})|minLength\s*[:=]\s*(\d{1,3})|@MinLength\(\s*(\d{1,3})"
                      r"|\.length\s*>=?\s*(\d{1,3})|\{\s*(\d{1,3})\s*,")
 # The char-class branch must be case-SENSITIVE: under re.I a literal `A-Z` also matches `a-z`, so a
 # lowercase-only rule `(?=.*[a-z])` was mis-counted as ALSO requiring uppercase — inflating the class
@@ -41,24 +42,24 @@ _RE_MIN = re.compile(r"\.min\(\s*(\d{1,3})|minLength\s*[:=]\s*(\d{1,3})|@MinLeng
 # NB: a BARE regex-literal `/[A-Z]/` was tried (to parse imperative `[...].filter(re=>re.test(pw))`
 # refinements) but reverted — those literals appear in non-password validation everywhere and inflated
 # the class set, manufacturing false cross-route DRIFT (a real Next.js app password-policy 2→10). Not worth ~2 FPs.
-_RE_UPPER = re.compile(_LA + r"\[[^\]]*(?-i:A-Z)|minUppercase\s*:\s*[1-9]|requireUppercase\s*[:=]\s*true", re.I)
-_RE_LOWER = re.compile(_LA + r"\[[^\]]*(?-i:a-z)|minLowercase\s*:\s*[1-9]|requireLowercase\s*[:=]\s*true", re.I)
-_RE_DIGIT = re.compile(_LA + r"(?:\\d|\[[^\]]*0-9)|minNumbers\s*:\s*[1-9]|requireDigit\s*[:=]\s*true", re.I)
-_RE_SPECIAL = re.compile(_LA + r"(?:\\W|\[\^[A-Za-z0-9\\w]|\[[^\]]*[!@#$%^&*])|minSymbols\s*:\s*[1-9]"
+_RE_UPPER = prefiltered(_LA + r"\[[^\]]*(?-i:A-Z)|minUppercase\s*:\s*[1-9]|requireUppercase\s*[:=]\s*true", re.I)
+_RE_LOWER = prefiltered(_LA + r"\[[^\]]*(?-i:a-z)|minLowercase\s*:\s*[1-9]|requireLowercase\s*[:=]\s*true", re.I)
+_RE_DIGIT = prefiltered(_LA + r"(?:\\d|\[[^\]]*0-9)|minNumbers\s*:\s*[1-9]|requireDigit\s*[:=]\s*true", re.I)
+_RE_SPECIAL = prefiltered(_LA + r"(?:\\W|\[\^[A-Za-z0-9\\w]|\[[^\]]*[!@#$%^&*])|minSymbols\s*:\s*[1-9]"
                          r"|require[_]?Symbol", re.I)
-_RE_STRONG = re.compile(r"isStrongPassword", re.I)
+_RE_STRONG = prefiltered(r"isStrongPassword", re.I)
 
 _ALL = ("min", "upper", "lower", "digit", "special")
 
 # Password REUSE / history — a DIFFERENT control from complexity (REF-PENTEST #6, which we initially
 # misread as complexity). A set-password path that hashes a new password with no comparison to the
 # current / previous hashes lets a user re-set the same password. Signals:
-HASH_NEW = re.compile(r"bcrypt(?:js)?\.hash|argon2\.hash|\bscrypt\b|pbkdf2|hashPassword\(|\.setPassword\(", re.I)
-REUSE_CHECK = re.compile(r"isPasswordReused|passwordHistory|password_history|previousPasswords|prior[_-]?hashes"
+HASH_NEW = prefiltered(r"bcrypt(?:js)?\.hash|argon2\.hash|\bscrypt\b|pbkdf2|hashPassword\(|\.setPassword\(", re.I)
+REUSE_CHECK = prefiltered(r"isPasswordReused|passwordHistory|password_history|previousPasswords|prior[_-]?hashes"
                          r"|bcrypt(?:js)?\.compare[\s\S]{0,200}?(?:history|previous|current|old)", re.I)
-PW_HASH_FIELD = re.compile(r"\b(?:passwordHash|password_hash|hashedPassword|pwdHash|passwordDigest)\b")
-PW_HISTORY_FIELD = re.compile(r"\b(?:passwordHistory|password_history|previousPasswords|passwordHistoryHashes|priorPasswords)\b")
-SET_PW_CTX = re.compile(r"changePassword|updatePassword|setPassword|resetPassword|updateProfile|adminUpdate"
+PW_HASH_FIELD = prefiltered(r"\b(?:passwordHash|password_hash|hashedPassword|pwdHash|passwordDigest)\b")
+PW_HISTORY_FIELD = prefiltered(r"\b(?:passwordHistory|password_history|previousPasswords|passwordHistoryHashes|priorPasswords)\b")
+SET_PW_CTX = prefiltered(r"changePassword|updatePassword|setPassword|resetPassword|updateProfile|adminUpdate"
                         r"|set[_-]?password|change[_-]?password", re.I)
 
 

@@ -20,31 +20,32 @@ from __future__ import annotations
 import re
 
 from .base import Extractor, RepoContext, is_test_file
+from .prefilter import prefiltered
 from .syntax import call_expression, direct_call, expression_end, in_literal, js_functions, split_arguments, without_comments
 
 # helper/permission DEFINITIONS (function/arrow/def) — not variable assignments to a call result
-MASK_DEF = re.compile(
+MASK_DEF = prefiltered(
     r"(?:function\s+|export\s+(?:async\s+)?function\s+|def\s+)"
     r"(mask\w+|redact\w+|canViewFull\w+|scrub\w+|anonymi[sz]e\w+|toPublic\w+|sanitize\w*Pii)\b"
     r"|(?:const|let|export\s+const)\s+(mask\w+|redact\w+|canViewFull\w+|toPublic\w+)\s*=\s*(?:async\s*)?\(", re.I)
 # PII field mentions that are NOT a customer-PII value in the response — a schema validator, a type
 # declaration, or the CALLER's own audit identity. Blanked before the raw-entity check (value-shape,
 # not field-name — the tool's own stated discipline, applied to its detection).
-PII_NONCARRIER = re.compile(
+PII_NONCARRIER = prefiltered(
     r"z\.string\(\)(?:\.\w+\([^)]*\))*\.email|\.email\(\)|email:\s*z\.|(?:joi|yup|zod)\b[^;\n]*email"
     r"|actor[_-]?email|performed[_-]?by[_-]?email|(?:req|request|ctx|session|token|payload)\.(?:user|auth|claims)\s*\??\.\s*email"
     r"|currentUser\s*\.\s*email|createdBy[_-]?email|updatedBy[_-]?email"
     r"|\bemail\s*:\s*(?:z|Joi|yup|t)\.|@IsEmail|IsEmail\(|email\(\)\.(?:optional|required|min|max)", re.I)
-PII_FIELD = re.compile(r"\b(?:phone|phoneNumber|msisdn|mobile|email|emailAddress|ssn|socialSecurity"
+PII_FIELD = prefiltered(r"\b(?:phone|phoneNumber|msisdn|mobile|email|emailAddress|ssn|socialSecurity"
                        r"|dob|dateOfBirth|birthDate|creditCard|cardNumber|taxId|nationalId)\b", re.I)
 # returning a raw variable / a fresh ORM read straight to the client
-RES_RAW = re.compile(r"res\.(?:json|send)\s*\(\s*(?:await\s+)?[A-Za-z_$][\w$]*\s*\)"
+RES_RAW = prefiltered(r"res\.(?:json|send)\s*\(\s*(?:await\s+)?[A-Za-z_$][\w$]*\s*\)"
                      r"|res\.(?:json|send)\s*\(\s*await\s+[\w.]+\.(?:find|findOne|findById|findAll|get|query)\s*\(")
-MASK_CALL_NEAR = re.compile(r"mask\w+\(|redact\w+\(|toPublic\w+\(|canViewFull\w+\(|\.serialize\(|toDto\(|\bDTO\b|pick\(", re.I)
-TESTFILE = re.compile(r"(?:^|/)(?:tests?|__tests__|spec)/|\.(?:test|spec)\.", re.I)
+MASK_CALL_NEAR = prefiltered(r"mask\w+\(|redact\w+\(|toPublic\w+\(|canViewFull\w+\(|\.serialize\(|toDto\(|\bDTO\b|pick\(", re.I)
+TESTFILE = prefiltered(r"(?:^|/)(?:tests?|__tests__|spec)/|\.(?:test|spec)\.", re.I)
 # A helper that masks a SECRET (connection string / password / token), not customer PII — wrong
 # category, and "defined but unused" on it is at most a lint nit. Excluded from the PII dead-control.
-SECRET_MASKER = re.compile(r"(?:mask|redact|scrub)\w*(?:Url|Uri|Dsn|Database|Conn|Connection|Secret|Password|Passwd|Token|Key|Cred)\w*", re.I)
+SECRET_MASKER = prefiltered(r"(?:mask|redact|scrub)\w*(?:Url|Uri|Dsn|Database|Conn|Connection|Secret|Password|Passwd|Token|Key|Cred)\w*", re.I)
 # inline object-projection (`.map(x => ({...}))` / a returned object literal) IS a serializer — a
 # raw-entity finding on a file that projects fields before responding is a false positive.
 def _projected_binding(code: str, position: int, argument: str, scopes: list[dict]) -> bool:
