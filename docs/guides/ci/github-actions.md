@@ -36,6 +36,7 @@ Inputs, from [`action.yml`](../../../action.yml):
 | `diff` | `""` | Git ref for PR diff scoping (`--diff REF`); scopes `--fail-on` to files changed versus `REF` |
 | `only-changed` | `"false"` | Analyze only the files that changed versus `diff` (`--only-changed`); needs `diff`. For a large repository |
 | `only` | `""` | Comma-separated files or directories to analyze (`--only`) |
+| `exclude` | `""` | Comma-separated paths or globs to leave out (`--exclude`), for example a generated report over 2 MB |
 | `max-source-bytes` | `""` | Read limit for the whole run, for example `1G` (`--max-source-bytes`). Empty uses the default, `512M` |
 | `sbom` | `""` | Emit an SBOM (`cyclonedx` or `spdx`) via Trivy (`--sbom`) |
 | `sarif-import` | `""` | Comma-separated offline SARIF 2.1.0 report paths to import (max 8; `--sarif`) |
@@ -64,7 +65,7 @@ The Action does these steps:
 2. Install websec from the Action's own checkout (`github.action_path`), not from the target
    repository.
 3. Run `websec run <path> --out <out> --format json`. Add `--require-complete`, `--scan`,
-   `--fail-on`, `--baseline`, `--diff`, `--only`, `--only-changed`, `--max-source-bytes`, `--sbom`, `--sarif` (from `sarif-import`) and
+   `--fail-on`, `--baseline`, `--diff`, `--only`, `--only-changed`, `--exclude`, `--max-source-bytes`, `--sbom`, `--sarif` (from `sarif-import`) and
    `--scanners` according to the inputs. Then select the current attempt's directory from the JSON
    envelope and write `websec-summary.md` there.
 4. When `upload-sarif` is `true` and a SARIF file exists, upload it to Code Scanning under category
@@ -291,6 +292,7 @@ For each pull request, add `only-changed` to the workflow above:
 ```yaml
           diff: origin/${{ github.base_ref }}
           only-changed: "true"
+          baseline: .websec-target/websec.baseline.json   # leave out until you have one
           fail-on: high
           upload-sarif: "false"   # a narrowed SARIF would close the alerts of the other files
 ```

@@ -72,7 +72,7 @@ def run(main=None) -> int:
     values = {key: os.environ.get("WEBSEC_INPUT_" + key.upper().replace("-", "_"), default)
               for key, default in (("path", "."), ("out", "websec-out"), ("scan", "false"),
                                    ("fail-on", ""), ("baseline", ""), ("diff", ""),
-                                   ("only-changed", "false"), ("only", ""), ("max-source-bytes", ""),
+                                   ("only-changed", "false"), ("only", ""), ("exclude", ""), ("max-source-bytes", ""),
                                    ("sbom", ""), ("sarif-import", ""),
                                    ("require-complete", "true"), ("scanners", ""))}
     if any(any(c in value for c in "\r\n\0") for value in values.values()):
@@ -98,9 +98,10 @@ def run(main=None) -> int:
     for key in ("fail-on", "baseline", "diff", "max-source-bytes", "sbom", "scanners"):
         if values[key]:
             args.extend(["--" + key, values[key]])
-    for item in values["only"].split(","):
-        if item.strip():
-            args.extend(["--only", item.strip()])
+    for key in ("only", "exclude"):
+        for item in values[key].split(","):
+            if item.strip():
+                args.extend(["--" + key, item.strip()])
     for item in sarif_imports:
         args.extend(["--sarif", item])
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as capture:

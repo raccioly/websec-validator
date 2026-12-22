@@ -11,13 +11,13 @@ Large repositories. Migration: a full scan now reads up to 512 MiB of source (64
 
 ### Added
 
-- **`websec run --only-changed`.** Narrows the analysis to the files that changed versus the `--diff` ref. This is the pull-request mode for a large repository. If Git cannot list the changes, websec exits `2`; it never starts a full scan instead. The GitHub Action gains `only-changed`, `only` and `max-source-bytes`.
+- **`websec run --only-changed`.** Narrows the analysis to the files that changed versus the `--diff` ref. This is the pull-request mode for a large repository. If Git cannot list the changes, websec exits `2`; it never starts a full scan instead. The GitHub Action gains `only-changed`, `only`, `exclude` and `max-source-bytes`.
 - **"Use in CI for a large repository"** in the README, with one setup for pull requests and one for the daily full scan. The monorepo guide explains how `--only`, `--diff` and `--baseline` work together.
 
 ### Changed
 
-- **A large scan takes about one quarter of the time**, with the same results: a repeated read is checked with one `lstat`, a search is skipped when the text cannot contain a match, and Noir runs at the same time as the other checks.
-- **The default source limit is 512 MiB** (64 MiB before) and the file limit is 50,000 (12,000 before). When a scan is still partial, the output starts with `PARTIAL SCAN` and the exact option and value that complete it.
+- **A large scan takes about one quarter of the time**, with the same results (807 s before and 180 s now on a GitHub runner, for a generated repository of 11,000 files; a pull request of 30 files takes 35 s with `--only-changed`): a repeated read is checked with one `lstat`, a search is skipped when the text cannot contain a match, and Noir runs at the same time as the other checks.
+- **The default source limit is 512 MiB** (64 MiB before) and the file limit is 50,000 (12,000 before). When a scan is still partial, the output starts with `PARTIAL SCAN` and the exact option and value that complete it, or with the name of each file that is over the size limit for one file.
 - **`--only` reports only findings of the selected files**, and counts the others in `outside_scope`. Guards, routes and "nowhere in the repository" checks still read the whole tree, so a narrowed run no longer reports a missing guard that is in an unselected file. `--baseline` with `--only` reports a finding outside the selection as not evaluated, and `websec baseline write` refuses the ledger of a narrowed run.
 - **Undecided Spring routes are one finding for each service** (`central-auth-unresolved`, LOW confidence, four routes or more). `members` lists each route. A route that is really open keeps its own finding. A baseline that already has all routes of a group keeps the group unchanged. A route that leaves a known group (`--only`, or because other routes were fixed) is also known.
 - **Spec Kit adopted in full.** `.specify/` (templates, scripts and workflow for Claude Code and Codex) is now committed, with a project constitution in `.specify/memory/constitution.md`. Each of its rules names the committed source that already states it. New features start with `/speckit-specify`, `/speckit-plan` and `/speckit-tasks`. This changes how the repository is developed, not the CLI.

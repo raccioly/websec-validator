@@ -406,11 +406,11 @@
           },
           {
             "path": "specs/003-large-monorepo-scans/tasks.md",
-            "digest": "sha256:50618d8673059def786b5215d73726d1444ac9d17db2daf4041af75dec339e4e"
+            "digest": "sha256:e43918fdcb4f75eb77a5e71e58f8f61eaa85be6bfc8bfc40d3810fd6af20e88b"
           }
         ],
         "taskCompletion": {
-          "checked": 16,
+          "checked": 17,
           "total": 17
         },
         "implementationEvidence": [

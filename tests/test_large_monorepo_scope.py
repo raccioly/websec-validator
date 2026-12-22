@@ -292,10 +292,10 @@ class ActionInputTests(TempRepo):
             return module.run(main), seen, attempt / "websec-summary.md"
 
     def test_the_large_repository_inputs_reach_the_cli(self):
-        code, seen, summary = self.action(diff="origin/main", only_changed="true", only="a/, b.py", max_source_bytes="1G")
+        code, seen, summary = self.action(diff="origin/main", only_changed="true", only="a/, b.py", exclude="gen/*.html", max_source_bytes="1G")
         self.assertEqual(code, 0)
         argv = " ".join(seen[0])
-        for part in ("--diff origin/main", "--only-changed", "--only a/", "--only b.py", "--max-source-bytes 1G"):
+        for part in ("--diff origin/main", "--only-changed", "--only a/", "--only b.py", "--exclude gen/*.html", "--max-source-bytes 1G"):
             self.assertIn(part, argv)
         cli.build_parser().parse_args(seen[0])
         self.assertIn("not evaluated: 7", summary.read_text())
@@ -306,7 +306,7 @@ class ActionInputTests(TempRepo):
 
     def test_the_action_declares_and_forwards_each_input(self):
         text = (ROOT / "action.yml").read_text()
-        for name in ("only-changed", "only", "max-source-bytes"):
+        for name in ("only-changed", "only", "exclude", "max-source-bytes"):
             self.assertIn(f"\n  {name}:\n", text)
             self.assertIn("WEBSEC_INPUT_%s: ${{ inputs.%s }}" % (name.upper().replace("-", "_"), name), text)
 

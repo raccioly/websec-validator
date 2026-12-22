@@ -34,6 +34,10 @@ inputs:
     description: "Optional comma-separated files or directories to analyze — passed to --only. Findings elsewhere are not reported."
     required: false
     default: ""
+  exclude:
+    description: "Optional comma-separated paths or globs to leave out (e.g. a generated report) — passed to --exclude."
+    required: false
+    default: ""
   max-source-bytes:
     description: "Optional read limit for the whole run (e.g. 1G) — passed to --max-source-bytes. Empty uses the default (512M)."
     required: false
@@ -107,6 +111,7 @@ runs:
         WEBSEC_INPUT_DIFF: ${{ inputs.diff }}
         WEBSEC_INPUT_ONLY_CHANGED: ${{ inputs.only-changed }}
         WEBSEC_INPUT_ONLY: ${{ inputs.only }}
+        WEBSEC_INPUT_EXCLUDE: ${{ inputs.exclude }}
         WEBSEC_INPUT_MAX_SOURCE_BYTES: ${{ inputs.max-source-bytes }}
         WEBSEC_INPUT_SBOM: ${{ inputs.sbom }}
         WEBSEC_INPUT_SARIF_IMPORT: ${{ inputs.sarif-import }}

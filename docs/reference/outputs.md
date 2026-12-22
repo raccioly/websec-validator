@@ -220,7 +220,7 @@ can carry:
 - `triage`: the disposition (`agent-fixable` or `human-required`) with its reason;
 - `baseline_state` with `--baseline`; `members` (since 0.29.0) on a
   finding that groups undecided routes of one service (`rule_id: central-auth-unresolved`): the
-  method, path, file and fingerprint of each route; `graph` with a knowledge graph (`--graph` or
+  method, path, file, severity and fingerprint of each route; `graph` with a knowledge graph (`--graph` or
   `graphify-out/graph.json`); `in_tree` and commit fields on secrets; `reachability` and EPSS/KEV
   data on dependency CVEs;
 - on dependency CVEs, the fix to make: `fix_target` (the lowest fix on the installed release line),
