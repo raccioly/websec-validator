@@ -36,7 +36,9 @@ SRC = "svc/src/main/java/com/acme/"
 
 class CliRepo(TempRepo):
     def git(self, *args):
-        subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args], cwd=self.root,
+        # The developer's own Git configuration (signing, hooks, line endings) must not reach the fixture.
+        subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false",
+                        "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false", *args], cwd=self.root,
                        check=True, capture_output=True)
 
     def commit(self, message="c"):
