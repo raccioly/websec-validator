@@ -71,7 +71,7 @@ A developer opens a pull request that changes about 30 files. CI reports only fi
 - **FR-005**: A check that did not get its input MUST give the read failure as the cause.
 - **FR-006**: A repeated read MUST detect a changed symlink, a replaced file and a new exclusion without resolving the full path again.
 - **FR-007**: A search MUST be skipped only when the text cannot contain a match.
-- **FR-008**: Spring Security chains MUST resolve through module dependencies and parent POMs. A chain in the service itself MUST take precedence over a library chain.
+- **FR-008**: Spring Security chains MUST resolve through module dependencies and parent POMs. A chain in the service itself MUST take precedence over a library chain. A chain that `@Profile` or `@ConditionalOnProperty` switches off in the base configuration of the service MUST NOT decide a route. A chain whose path scope cannot be computed MUST NOT decide a route outside that scope.
 - **FR-009**: Undecided routes MUST be grouped into one finding for each service. The group MUST keep every handler file, so that `--diff`, `--only`, acknowledgements and baselines still apply to each route.
 - **FR-010**: A shell command built only from numeric parameters MUST NOT be reported as a command chosen by the model.
 - **FR-011**: With `--only`, a baseline entry outside the selection MUST be reported as not evaluated. `baseline write` MUST refuse a scoped ledger.

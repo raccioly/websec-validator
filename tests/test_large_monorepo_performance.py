@@ -19,7 +19,7 @@ from websec_validator.extractors.prefilter import (  # noqa: E402
 
 
 class RepeatedReadTests(unittest.TestCase):
-    """@req websec.large-monorepo-scans:FR-006"""
+    # @req specs/003-large-monorepo-scans/spec.md#FR-006
 
     def setUp(self):
         self._dir = tempfile.TemporaryDirectory()
@@ -100,7 +100,7 @@ def _reference_mask(text: str) -> str:
 
 
 class LexerEquivalenceTests(unittest.TestCase):
-    """@req websec.large-monorepo-scans:SC-003"""
+    # @req specs/003-large-monorepo-scans/spec.md#SC-003
 
     TOKENS = ['"', "'", "`", "\\", "\n", "//", "/*", "*/", "#", "(", ")", "[", "]", "{", "}", "a", '"""', " ", "é"]
 
@@ -158,7 +158,8 @@ def _module_patterns():
 
 
 class PrefilterTests(unittest.TestCase):
-    """@req websec.large-monorepo-scans:SC-003"""
+    # @req specs/003-large-monorepo-scans/spec.md#FR-007
+    # @req specs/003-large-monorepo-scans/spec.md#SC-003
 
     def test_literals_come_from_the_pattern(self):
         cases = {

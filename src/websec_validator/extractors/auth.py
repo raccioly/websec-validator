@@ -291,6 +291,7 @@ def _evidence(store: dict, signal: str, rel: str) -> None:
 class AuthExtractor(Extractor):
     name = "auth"
     category = "authn"
+    reads_whole_tree = True
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:
         frameworks = set((facts.get("stack") or {}).get("frameworks", []))

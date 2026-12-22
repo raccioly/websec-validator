@@ -55,9 +55,11 @@ PROBED_SKIP_DIRS = {"build", "dist", "out", "target", "vendor", "coverage"}
 SKIPPED_CODE_PROBE_ENTRIES = 5000        # per skipped directory
 SKIPPED_CODE_PROBE_BUDGET = 50000        # per walk
 MAX_SKIPPED_CODE_DIRS = 50               # directories listed (the total count is always exact)
-MAX_FILES = 12000
+MAX_FILES = 50_000
 MAX_BYTES = 2_000_000
-MAX_SOURCE_BYTES = 64 * 1024 * 1024
+# A ceiling against exhausted memory, not a target: a run holds only what the tree contains. At 64 MiB
+# (0.28.0 and before) a 90 MiB monorepo lost a third of its files and most of its findings.
+MAX_SOURCE_BYTES = 512 * 1024 * 1024
 # #245: DATA inputs — dependency lockfiles and `.sql` schema/migration files — are read by the
 # dependency and schema extractors, not matched by the pattern extractors. They have their own
 # per-file cap and run-wide budget so a monorepo's lockfiles can no longer exhaust the source cache
@@ -428,6 +430,8 @@ class RepoContext:
         self.data_bytes_read = 0
         self._apex_context: dict = {}
         self.byte_budget_exceeded: list[str] = []
+        # Bytes each budget was short of, so a partial run can name the exact value to pass.
+        self.budget_shortfall = {"source": 0, "data": 0}
         self.input_hashes: dict[str, str] = {}
         self.oversized: list[str] = []
         self.unreadable: list[str] = []
@@ -471,7 +475,8 @@ class RepoContext:
         # Scope entries SPELLED as a directory (trailing `/`). Path() drops the slash, so it is
         # remembered here; an entry naming an existing directory is recognized in _apply_scope.
         self._scope_dirs_spelled: set[str] = set()
-        if only:
+        if only is not None:
+            # An empty list selects nothing (a pull request with no changed file), never everything.
             # Path() already drops a leading "./". `.lstrip("./")` used to follow it, and lstrip
             # removes CHARACTERS, not a prefix: `.github/scripts/triage.py` became
             # `github/scripts/triage.py`, matched nothing, and every code file under a
@@ -480,6 +485,10 @@ class RepoContext:
             self.scope = {Path(str(p)).as_posix() for p in only if str(p).strip()}
             self._scope_dirs_spelled = {Path(str(p)).as_posix() for p in only
                                         if str(p).strip() and str(p).replace("\\", "/").rstrip().endswith("/")}
+        self._scope_selects: set[str] = set()   # entries that select what lies below them
+        self._whole_tree = None
+        # Every route of the repository, whatever the scope. FACTS lists only the selected ones.
+        self.all_endpoints: list[dict] = []
         self.scope_requested: list[str] = sorted(self.scope) if self.scope else []
         self.scope_matched: list[str] = []
         self.scope_missed: list[str] = []
@@ -746,7 +755,7 @@ class RepoContext:
         self.all_code_files = list(self.code_files)
         if self.scope is None:
             return
-        dirs = self._scope_dirs()
+        dirs = self._scope_selects = self._scope_dirs()
         whole_tree = "." in dirs
         kept, hit = [], set()
         for path in self.code_files:
@@ -767,6 +776,26 @@ class RepoContext:
         # looked". Per entry: a directory that selected one file is not missed.
         self.scope_missed = sorted(self.scope - hit)
         self.code_files = kept
+
+    def in_scope(self, rel: str) -> bool:
+        """Is this repo-relative path part of the selection (every path, without `only`)?"""
+        if self.scope is None or rel in self.scope or "." in self._scope_selects:
+            return True
+        parts = rel.split("/")
+        return any("/".join(parts[:i]) in self._scope_selects for i in range(1, len(parts)))
+
+    def read_error(self, path: Path) -> str | None:
+        """Why `text(path)` returned nothing ("byte_budget_exceeded", "oversized", …); None after a real read."""
+        rel = self.rel(path)
+        return next((name for name in ("byte_budget_exceeded", "oversized", "unreadable") if rel in getattr(self, name)), None)
+
+    def whole_tree(self) -> "RepoContext | WholeTree":
+        """This reader with every code file in it, for evidence that lives outside the selection."""
+        if self.scope is None:
+            return self
+        if self._whole_tree is None:
+            self._whole_tree = WholeTree(self)
+        return self._whole_tree
 
     def rel(self, path: Path) -> str:
         relative = self._relative_files.get(path)
@@ -878,6 +907,8 @@ class RepoContext:
                     self._text[key] = content.decode("utf-8", errors="ignore")
                     self._text_metadata[key] = {"sha256": hashlib.sha256(content).hexdigest(), "bytes": len(content)}
                     self.cached_source_bytes += len(content)
+                if reason == "byte_budget_exceeded":
+                    self.budget_shortfall["source"] += info.st_size
             except (OSError, ValueError):
                 self._text[key] = ""
                 self._text_metadata[key] = {"error": "unreadable"}
@@ -917,6 +948,8 @@ class RepoContext:
             if reason:
                 self._text[key] = ""
                 self._text_metadata[key] = {"error": reason}
+                if reason == "byte_budget_exceeded":
+                    self.budget_shortfall["data"] += info.st_size
             else:
                 if key not in self._text_metadata:  # a re-read of an uncached large file is not charged twice
                     self.data_bytes_read += len(content)
@@ -1055,11 +1088,35 @@ def read_artifact(path: Path, max_bytes: int = 16 * 1024 * 1024) -> str:
     return content.decode("utf-8")
 
 
+class WholeTree:
+    """A narrowed `RepoContext` with the narrowing removed: same reader, limits, records and policy.
+
+    `--only` narrows what is REPORTED. A check that says something is absent (no auth guard, no
+    signature check) must still read where it would be, or the narrowed run invents findings that a
+    full run does not have. Such checks iterate this view, then report on the selection.
+    """
+
+    def __init__(self, context: RepoContext):
+        self._context = context
+        self.code_files = list(context.all_code_files)
+
+    def __getattr__(self, name):
+        return getattr(self._context, name)
+
+    def iter_code(self):
+        for path in self.code_files:
+            yield path, self.rel(path), self.text(path)
+
+
 class Extractor:
     """Base class. Subclasses set `name`/`category` and implement extract()."""
 
     name: str = "extractor"
     category: str = "misc"
+    # True when a finding depends on what the REST of the repository holds: "no CSP anywhere", "this
+    # masker has no caller". Such an extractor reads the whole tree even with `--only`, and the ledger
+    # then keeps the findings of the selection (see scoping.narrow). From a slice it would invent them.
+    reads_whole_tree: bool = False
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:  # pragma: no cover
         """Return this extractor's slice of FACTS. `facts` holds prior extractors'

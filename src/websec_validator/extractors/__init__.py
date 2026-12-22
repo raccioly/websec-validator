@@ -95,7 +95,7 @@ def run_all(root: Path, version: str, excludes: list | None = None,
     outcomes = {}
     for ext in REGISTRY:
         try:
-            facts[ext.name] = ext.extract(ctx, facts)
+            facts[ext.name] = ext.extract(ctx.whole_tree() if ext.reads_whole_tree else ctx, facts)
             outcomes[ext.name] = {"outcome": "error" if facts[ext.name].get("error") else "completed"}
         except Exception as e:  # one extractor must never sink the whole run
             facts[ext.name] = {"error": f"{type(e).__name__}: {e}"}
@@ -103,7 +103,11 @@ def run_all(root: Path, version: str, excludes: list | None = None,
     from .. import coverage, openapi
     try:
         facts["openapi"] = openapi.analyze(facts, root, context=ctx)
-        outcomes["openapi"] = {"outcome": "error" if facts["openapi"].get("unreadable") else "completed"}
+        unusable = facts["openapi"].get("unreadable")
+        outcomes["openapi"] = {"outcome": "error" if unusable else "completed"}
+        if unusable:
+            outcomes["openapi"]["cause"] = ("; ".join(f"{row['file']}: {row['reason']}" for row in unusable[:5])
+                                            + (f" (+{len(unusable) - 5} more)" if len(unusable) > 5 else ""))
     except Exception as e:
         facts["openapi"] = {"error": type(e).__name__}
         outcomes["openapi"] = {"outcome": "error", "error": type(e).__name__}

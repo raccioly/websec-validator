@@ -48,7 +48,7 @@ skipped directories before descent and never follows directory symlinks. Safe in
 may be read only when both their visible and resolved paths satisfy policy. Explicit `.claude`
 configuration reads bypass general traversal skips, while retaining containment and exclusions.
 
-Readers reject special files and cap bytes. Source contexts retain at most 64 MiB of successfully
+Readers reject special files and cap bytes. Source contexts retain at most 512 MiB (the default) of successfully
 cached raw payload; separate read caps can create separate cache entries, while file aliases share
 payload and retain their own analyzed path/hash entries. This is not a total Python-memory limit.
 The `.local` private-directory check is case-insensitive, including explicit artifact readers.

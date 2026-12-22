@@ -434,7 +434,8 @@ class SurfaceExtractor(Extractor):
 
         stack = (facts.get("stack") or {})
         frameworks = stack.get("frameworks") or []
-        has_routes = bool((facts.get("routes") or {}).get("endpoints"))
+        endpoints = getattr(ctx, "all_endpoints", None) or (facts.get("routes") or {}).get("endpoints") or []
+        has_routes = bool(endpoints)      # the repository's routes, also when the run is narrowed
         # No HTTP listener anywhere → the request-driven sink classes have no attacker in the loop.
         # Gated on `languages` being populated so it only fires on a REAL run (StackExtractor always
         # sets languages); a minimal fact dict without it isn't treated as "non-web".
@@ -474,7 +475,7 @@ class SurfaceExtractor(Extractor):
         _inv = stack.get("service_inventory", [])
         services_with_routes = (
             {service_for(_inv, r.get("code_path", "")).get("id")
-             for r in (facts.get("routes") or {}).get("endpoints", [])}
+             for r in endpoints}
             if _inv else set()
         )
         for _p, rel, raw in ctx.iter_code():

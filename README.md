@@ -99,6 +99,26 @@ Then point your agent at the output: **"Read `websec-out/latest/AGENT-BRIEFING.m
 Each attempt gets its own `websec-out/runs/<id>/` directory. `latest` moves only after a completed run.
 Every subcommand and option: [CLI reference](https://github.com/raccioly/websec-validator/blob/main/docs/reference/cli.md).
 
+### Use in CI for a large repository
+
+Use two jobs. Both need a checkout with the full history (`fetch-depth: 0`).
+
+**Each pull request**: analyze only the files that changed. Guards and routes are still read from the whole repository.
+
+```bash
+websec run . --diff "origin/$BASE_BRANCH" --only-changed --fail-on high --require-complete --out websec-out
+```
+
+**Each day, on the default branch**: scan everything and compare with the accepted baseline.
+
+```bash
+websec run . --baseline websec.baseline.json --fail-on high --require-complete --out websec-out
+```
+
+The daily job finds what the pull request job cannot: a changed guard that leaves a route in another file open, and checks about
+the whole repository. In the GitHub Action, use the inputs `diff` and `only-changed`, or `baseline`. How `--only`, `--diff` and
+`--baseline` work together: [Large repositories](https://github.com/raccioly/websec-validator/blob/main/docs/guides/monorepo.md#ci-for-a-large-repository).
+
 ## What you get (`websec-out/`)
 
 | Artifact | What it is |

@@ -300,6 +300,7 @@ def _jvm_webhook_verified(ctx, rel: str, source: str, endpoint: dict) -> str | N
 class IntegrationsExtractor(Extractor):
     name = "integrations"
     category = "surface"
+    reads_whole_tree = True
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:
         endpoints = (facts.get("routes") or {}).get("endpoints", [])

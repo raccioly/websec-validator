@@ -165,7 +165,7 @@ suggestion and does not run the text as a directory.
 **Fix.** Pass the repository directory. Since 0.22.0 this is a usage error (exit `2`). Earlier
 releases exited `1`, the same code as findings.
 
-### `⚠ PARTIAL SCAN — hit the …-file cap`
+### `⚠ PARTIAL SCAN: the tree has more files than one scan reads`
 
 **Cause.** The repository has more code files than the per-run cap of the walker (`MAX_FILES` in
 [`src/websec_validator/extractors/base.py`](../src/websec_validator/extractors/base.py)). Recon
@@ -173,6 +173,13 @@ can be incomplete.
 
 **Fix.** Exclude generated or vendored trees with `--exclude '<glob>'`. Or use a subdirectory (for
 example, one service of a monorepo) as the target. See the [monorepo guide](guides/monorepo.md).
+
+### `⚠ PARTIAL SCAN: … file(s) were not read because the read budget was exhausted`
+
+**Cause.** The repository has more source text than one run reads (512 MiB by default, 64 MiB before
+0.29.0). Findings in the unread files are missing, and routes whose guard was not read are undecided.
+
+**Fix.** Run again with the option and value in the message, for example `--max-source-bytes 704M`.
 
 ## Coverage and results
 

@@ -232,8 +232,8 @@ The gate has three deliberate properties:
   deployed through device management are truly unbypassable. For enforcement, run
   `websec run --fail-on ...` as a required CI status check. See [GitHub Actions](ci/github-actions.md).
 
-A scoped pass is a fast retry signal, not a review. It does not consult cross-file evidence outside
-the scope, and a clean result does not mean the repository is clean. Keep running the full pass.
+A scoped pass is a fast retry signal, not a review. It does not report on files outside
+the scope or on the repository as a whole, and a clean result does not mean the repository is clean. Keep running the full pass.
 
 > [!NOTE]
 > The plugin's `hooks/hooks.json` registers the same gate. Suppose you also run

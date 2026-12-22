@@ -16,7 +16,7 @@ import re
 
 from .hygiene_code import (BRACE, JVM, PYTHON, _FILTER_CLASS, _TENANT_VAR, _first_arg, _row, brace_functions,
                            python_functions)
-from .jvm import balanced_end, build_module, handlers, module_depends_on, module_text
+from .jvm import INERT_TYPES, balanced_end, build_module, handlers, module_depends_on, module_text
 from .prefilter import prefiltered
 from .spring_security import _route_sample, ant_regex
 
@@ -128,7 +128,7 @@ def authorization_exemptions(ctx, scoped, everything, facts: dict) -> list[dict]
         if suffix in JVM:
             for handler in handlers(clean):
                 routes.append((rel, handler))
-    endpoints = (facts.get("routes") or {}).get("endpoints", []) or []
+    endpoints = getattr(ctx, "all_endpoints", None) or (facts.get("routes") or {}).get("endpoints", []) or []
     for rel, clean, masked, suffix in scoped:
         if suffix not in JVM and suffix not in BRACE:
             continue
@@ -242,6 +242,17 @@ _CRED_ENV = prefiltered(r"AWS_SECRET_ACCESS_KEY|AWS_ACCESS_KEY_ID|DATABASE_URL|D
                        r"AZURE_CLIENT_SECRET|GOOGLE_APPLICATION_CREDENTIALS|POSTGRES_PASSWORD|OPENAI_API_KEY|ANTHROPIC_API_KEY")
 
 
+_INERT_DECLARATIONS = (
+    re.compile(r"\b" + INERT_TYPES.pattern + r"\s+(\w+)\s*(?=[,)])"),                                  # Java, C#: `long pid`
+    re.compile(r"\b(\w+)\s*:\s*(?:number|boolean|int|float|bool|Int|Long|Short|Byte|Double|Float|Boolean|UUID)\s*(?=[,)=])"),
+)
+
+
+def _inert_parameters(signature: str) -> set[str]:
+    """Parameters whose declared type is a number, a boolean, a UUID or a date: no shell text fits in one."""
+    return {match[1] for pattern in _INERT_DECLARATIONS for match in pattern.finditer(signature)}
+
+
 def agent_shell_environment(rel: str, clean: str, masked: str, suffix: str, credentials_in_env: bool) -> list[dict]:
     rows = []
     if not (_AGENT_FILE.search(clean) or _AGENT_PATH.search(rel) or re.search(r"\bclass\s+\w*Tool\b", clean)):
@@ -252,6 +263,8 @@ def agent_shell_environment(rel: str, clean: str, masked: str, suffix: str, cred
         body, mbody = clean[start:end], masked[start:end]
         params = set(re.findall(r"(\w+)\s*[,)=:]", sig + ")")) | set(re.findall(r"\b(\w+)\s*[,)]", sig))
         params -= {"String", "str", "string", "any", "Object", "throws", "Exception", "self"}
+        # `kill -9 -<pgid>` with `long pgid` cannot carry a command: a number is not a model's text.
+        params -= _inert_parameters(sig)
         if not params:
             continue
         for site in _SHELL_SITE.finditer(mbody):

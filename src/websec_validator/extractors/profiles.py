@@ -169,6 +169,12 @@ def _manifest_metadata(service: dict, text: str, name: str) -> list:
     return []
 
 
+def _read_failure(ctx, path, error: str | None) -> str | None:
+    """The real cause when the text was never read: a "ParseError" would blame a valid manifest."""
+    cause = ctx.read_error(path) if error else None
+    return "not read: " + cause.replace("_", " ") if cause else error
+
+
 def _new_service(root: str) -> dict:
     return {"id": root, "root": root, "manifests": [], "languages": set(), "frameworks": set(),
             "datastores": set(), "input_boundaries": set()}
@@ -192,6 +198,7 @@ def _inventory(ctx) -> tuple[list, list, list]:
             service = services.setdefault(root, _new_service(root))
             service["manifests"].append(rel)
             for error in _manifest_metadata(service, ctx.text(path), path.name):
+                error = _read_failure(ctx, path, error)
                 if len(errors) < MAX_MANIFEST_ERRORS:
                     errors.append({"file": rel, "check": "node-manifest-metadata", "error": error})
                 else:
@@ -582,6 +589,7 @@ def analyze(ctx) -> dict:
     for path in configs:
         service = service_for(inventory, ctx.rel(path))
         profile, check, examined, rows, error = _configuration(ctx, path, service)
+        error = _read_failure(ctx, path, error)
         if error:
             errors.append({"file": ctx.rel(path), "check": check, "error": error})
         findings.extend(rows)

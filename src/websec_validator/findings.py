@@ -739,6 +739,49 @@ def merge_imports(unified: dict | None, rows: list[dict]) -> dict:
     return combined
 
 
+GROUP_UNDECIDED_FROM = 4      # undecided routes of one service that become one finding
+
+
+def _group_undecided(undecided: dict, suppressions, acknowledgements) -> list[dict]:
+    """One finding for each service whose central authorization could not be decided.
+
+    The question is one question ("does the shared security configuration cover this service?"), so
+    asking it once for each route buries everything else. A handful of routes stays a readable list and
+    keeps its own findings, and so does a route that a person already reviewed: its suppression or
+    acknowledgement still applies.
+    """
+    from .baseline import fingerprint, legacy_fingerprint
+    out = []
+    for service, rows in undecided.items():
+        grouped = []
+        for finding, guard in rows:
+            reviewed = (_suppression_match(finding, suppressions)[0]
+                        or fingerprint(finding) in acknowledgements or legacy_fingerprint(finding) in acknowledgements)
+            (out.append(finding) if reviewed else grouped.append((finding, guard)))
+        if len(grouped) < GROUP_UNDECIDED_FROM:
+            out += [finding for finding, _guard in grouped]
+            continue
+        members = sorted(({"method": f["method"], "path": f["location"], "file": f["file"],
+                           "fingerprint": fingerprint(f)} for f, _guard in grouped),
+                         key=lambda row: (row["path"], str(row["method"]), row["file"]))
+        reasons = list(dict.fromkeys(guard.get("central_auth_note") or "Spring Security is a dependency but no filter-chain "
+                                     "rule that covers these routes was resolved" for _f_, guard in grouped))
+        roots = {f["file"].split("/src/")[0] if "/src/" in f["file"] else str(Path(f["file"]).parent) for f, _g in grouped}
+        where = service.split(":", 1)[-1] or (roots.pop() if len(roots) == 1 else "") or "."
+        worst = max((f["severity"] for f, _g in grouped), key=lambda value: SEV_RANK.get(value, 0))
+        finding = _f(f"Authorization not verified: {len(members)} routes of {where}", "access-control", "missing-auth",
+                     worst, "LOW", where, [
+                         {"layer": "recon", "detail": "unverified: " + "; ".join(reasons[:3])
+                          + ". Verify the central security configuration once for the whole service"},
+                         {"layer": "recon", "detail": "routes: " + ", ".join(f"{m['method']} {m['path']}" for m in members[:10])
+                          + (f" (+{len(members) - 10} more in `members`)" if len(members) > 10 else "")}])
+        finding.update(rule_id="central-auth-unresolved", members=members)
+        if service:
+            finding["service_id"] = service
+        out.append(finding)
+    return out
+
+
 def build_ledger(facts: dict, unified: dict | None, dynamic: dict | None = None,
                  suppressions: list | None = None, acknowledgements: dict | None = None) -> dict:
     suppressions = suppressions or []
@@ -757,6 +800,7 @@ def build_ledger(facts: dict, unified: dict | None, dynamic: dict | None = None,
     # recon-level hypothesis with a caveat until the operator re-runs with auth resolving.
     dyn_fail_open = bool(((dynamic or {}).get("write_auth_enforcement", {}) or {}).get("fail_open_suspected")
                          or ((dynamic or {}).get("unauth_reachability", {}) or {}).get("fail_open_suspected"))
+    undecided: dict = {}      # service -> routes whose guard cannot be decided from this code
     for eg in authz.get("endpoint_guards", []):
         if eg.get("guarded") or eg.get("public_hint") or not eg.get("analyzed"):
             continue
@@ -811,7 +855,11 @@ def build_ledger(facts: dict, unified: dict | None, dynamic: dict | None = None,
             _mf["verification_state"] = "unconfirmed"
             _mf["dynamic_observation"] = {"state": dv.get("state", "inconclusive"), "verdict": dv.get("verdict"),
                                           "status": dv.get("status"), "confirmed": False}
+        if eg.get("central_auth_unresolved") and not eg.get("public_rule") and not observations:
+            undecided.setdefault(str(eg.get("service_id") or ""), []).append((_mf, eg))
+            continue
         out.append(_mf)
+    out += _group_undecided(undecided, suppressions, acknowledgements)
 
     # ---- 1b. Controlled BOLA proof; legacy LEAK labels remain unconfirmed leads. ----
     bola = ((dynamic or {}).get("cross_tenant_bola") or {})

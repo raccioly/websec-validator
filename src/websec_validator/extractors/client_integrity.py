@@ -122,6 +122,7 @@ WS_COOKIE_AUTH = prefiltered(r"withCredentials\s*:\s*true|credentials\s*:\s*['\"
 class ClientIntegrityExtractor(Extractor):
     name = "client_integrity"
     category = "exposure"
+    reads_whole_tree = True
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:
         sinks: dict[str, str] = {}          # rel -> blast radius (money|credential|config)

@@ -84,6 +84,7 @@ def _classes(window: str) -> set:
 class PolicyConsistencyExtractor(Extractor):
     name = "password_policy"
     category = "authn"
+    reads_whole_tree = True
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:
         blocks = []        # (file, frozenset(classes))

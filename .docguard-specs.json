@@ -241,7 +241,7 @@
           {
             "requirementId": "FR-001",
             "file": "src/websec_validator/extractors/base.py",
-            "line": 396
+            "line": 398
           },
           {
             "requirementId": "FR-004",
@@ -398,7 +398,7 @@
         "artifacts": [
           {
             "path": "specs/003-large-monorepo-scans/spec.md",
-            "digest": "sha256:fa9805a4a113e515e316d201ada94689e4b4d5260d0ad3ec83b45e127283b877"
+            "digest": "sha256:373aca8bb9ff09d752c247dee7bb83ee5bfb366b703f6c62c5c2ad31dadbaec6"
           },
           {
             "path": "specs/003-large-monorepo-scans/plan.md",
@@ -406,15 +406,112 @@
           },
           {
             "path": "specs/003-large-monorepo-scans/tasks.md",
-            "digest": "sha256:817412d7d98b3b297777a81adaba0893c747c6cb256447342228754b3d342b01"
+            "digest": "sha256:09300835152561af92a2671080e72ce8e97e455ed0348075397d9eb18c50a221"
           }
         ],
         "taskCompletion": {
-          "checked": 5,
+          "checked": 15,
           "total": 17
         },
-        "implementationEvidence": [],
-        "testEvidence": []
+        "implementationEvidence": [
+          {
+            "requirementId": "FR-001",
+            "file": "src/websec_validator/scoping.py",
+            "line": 9
+          },
+          {
+            "requirementId": "FR-008",
+            "file": "src/websec_validator/extractors/jvm_build.py",
+            "line": 8
+          },
+          {
+            "requirementId": "FR-008",
+            "file": "src/websec_validator/extractors/jvm_conditions.py",
+            "line": 7
+          }
+        ],
+        "testEvidence": [
+          {
+            "requirementId": "FR-001",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 59
+          },
+          {
+            "requirementId": "FR-002",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 60
+          },
+          {
+            "requirementId": "FR-003",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 120
+          },
+          {
+            "requirementId": "FR-004",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 152
+          },
+          {
+            "requirementId": "FR-005",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 153
+          },
+          {
+            "requirementId": "FR-005",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 187
+          },
+          {
+            "requirementId": "FR-006",
+            "file": "tests/test_large_monorepo_performance.py",
+            "line": 22
+          },
+          {
+            "requirementId": "FR-007",
+            "file": "tests/test_large_monorepo_performance.py",
+            "line": 161
+          },
+          {
+            "requirementId": "FR-008",
+            "file": "tests/test_large_monorepo_spring.py",
+            "line": 64
+          },
+          {
+            "requirementId": "FR-008",
+            "file": "tests/test_large_monorepo_spring.py",
+            "line": 134
+          },
+          {
+            "requirementId": "FR-009",
+            "file": "tests/test_large_monorepo_spring.py",
+            "line": 202
+          },
+          {
+            "requirementId": "FR-010",
+            "file": "tests/test_large_monorepo_spring.py",
+            "line": 260
+          },
+          {
+            "requirementId": "FR-011",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 223
+          },
+          {
+            "requirementId": "FR-012",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 261
+          },
+          {
+            "requirementId": "SC-003",
+            "file": "tests/test_large_monorepo_performance.py",
+            "line": 103
+          },
+          {
+            "requirementId": "SC-003",
+            "file": "tests/test_large_monorepo_performance.py",
+            "line": 162
+          }
+        ]
       }
     }
   ],

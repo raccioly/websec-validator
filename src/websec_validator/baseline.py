@@ -137,6 +137,8 @@ def compact_entry(finding: dict, *, status: str | None = None) -> dict:
         entry["status"] = "acknowledged"
     if finding.get("kev") is True:
         entry["kev"] = True
+    if finding.get("members"):
+        entry["members"] = [{"fingerprint": row["fingerprint"]} for row in finding["members"] if row.get("fingerprint")]
     return entry
 
 
@@ -182,6 +184,10 @@ def write_compact(source_ledger: Path, out_path: Path, *, tool_version: str = ""
     if out_path.is_symlink():
         raise ValueError("baseline output path must not be a symlink")
     ledger = _read_bounded_json(source_ledger)
+    files = ((ledger.get("coverage") or {}).get("files") or {}) if isinstance(ledger, dict) else {}
+    if isinstance(files, dict) and files.get("analysis_scope"):
+        raise ValueError("this ledger comes from a narrowed run (--only or --only-changed), so it does not hold "
+                         "the findings of the other files; write the baseline from a full run")
     doc = build_compact(
         ledger,
         tool_version=tool_version,
@@ -264,7 +270,13 @@ def _compatible_legacy(previous: dict, current: dict) -> bool:
 
 def diff(ledger: dict, baseline_fps: set[str], *,
          current_ruleset_digest: str | None = None,
-         current_tool_version: str | None = None) -> dict:
+         current_tool_version: str | None = None,
+         scope: list | None = None) -> dict:
+    """Compare a ledger with a baseline. `scope` lists the paths of a narrowed run (`--only`).
+
+    A baseline finding outside that scope was not looked for, so it is `not-evaluated`; calling it
+    "no longer observed" would read as progress.
+    """
     annotate(ledger)
     records = getattr(baseline_fps, "records", {})
     alias_map = getattr(baseline_fps, "aliases", {})
@@ -302,6 +314,22 @@ def diff(ledger: dict, baseline_fps: set[str], *,
                 events.append({"fingerprint": fp, "event": "legacy-identity-migrated", "previous": prior})
             else:
                 unresolved.append({"fingerprint": fp, "reason": "ambiguous or incompatible legacy identity; retained as new", "candidates": candidates})
+        if prior is None and f.get("members"):
+            # Before 0.29 each of these routes was its own finding. Known routes make a known group.
+            known = [row.get("fingerprint") for row in f["members"] if row.get("fingerprint") in baseline_fps]
+            if known and len(known) == len(f["members"]):
+                prior = known[0]
+                matched.update(known)
+                events.append({"fingerprint": fp, "event": "routes-grouped", "previous": known[0], "routes": len(known)})
+        if prior is not None and f.get("members"):
+            # The group keeps its identity when a route joins it, so the new route must be looked for.
+            known = {row.get("fingerprint") for row in (records.get(prior) or {}).get("members") or []} | set(baseline_fps)
+            added = [row for row in f["members"] if row.get("fingerprint") not in known]
+            if added and (records.get(prior) or {}).get("members"):
+                matched.add(prior)
+                events.append({"fingerprint": fp, "event": "routes-added", "previous": prior,
+                               "routes": [f"{row.get('method')} {row.get('path')}" for row in added][:20]})
+                prior = None
         if prior is None:
             f["baseline_state"] = "new"
             new.append(f)
@@ -335,6 +363,12 @@ def diff(ledger: dict, baseline_fps: set[str], *,
             elif key in alias_map:
                 matched.add(alias_map[key])
     missing = sorted(set(baseline_fps) - matched)
+    not_evaluated = []
+    if scope is not None:
+        from .gate import scope_state
+        not_evaluated = [fp for fp in missing
+                         if not scope or scope_state(records.get(fp) or {}, scope, None) != "in-scope"]
+        missing = sorted(set(missing) - set(not_evaluated))
     base_digest = getattr(baseline_fps, "ruleset_digest", None)
     cur_digest = current_ruleset_digest or (
         (ledger.get("coverage") or {}).get("detector_revision")
@@ -380,6 +414,9 @@ def diff(ledger: dict, baseline_fps: set[str], *,
             "no_longer_observed": [{"fingerprint": fp, "state": "no-longer-observed",
                                      "previous": records.get(fp)} for fp in missing],
             "no_longer_observed_count": len(missing), "fixed_count": 0,
+            "not_evaluated": [{"fingerprint": fp, "state": "not-evaluated", "previous": records.get(fp)}
+                              for fp in not_evaluated],
+            "not_evaluated_count": len(not_evaluated),
             "fixed_count_deprecated": "absence never verifies a fix; use build-bound repair evidence"}
 
 

@@ -23,7 +23,19 @@ inputs:
     required: false
     default: ""
   diff:
-    description: "Optional git ref for PR diff scoping (e.g. origin/main) — passed to --diff."
+    description: "Optional git ref for PR diff scoping (e.g. origin/main) — passed to --diff. Alone it still scans the whole repository; add only-changed for a large one."
+    required: false
+    default: ""
+  only-changed:
+    description: "Analyze only the files that changed vs the diff input (needs diff). Use this for pull requests in a large repository, and a full run each day."
+    required: false
+    default: "false"
+  only:
+    description: "Optional comma-separated files or directories to analyze — passed to --only. Findings elsewhere are not reported."
+    required: false
+    default: ""
+  max-source-bytes:
+    description: "Optional read limit for the whole run (e.g. 1G) — passed to --max-source-bytes. Empty uses the default (512M)."
     required: false
     default: ""
   sbom:
@@ -93,6 +105,9 @@ runs:
         WEBSEC_INPUT_FAIL_ON: ${{ inputs.fail-on }}
         WEBSEC_INPUT_BASELINE: ${{ inputs.baseline }}
         WEBSEC_INPUT_DIFF: ${{ inputs.diff }}
+        WEBSEC_INPUT_ONLY_CHANGED: ${{ inputs.only-changed }}
+        WEBSEC_INPUT_ONLY: ${{ inputs.only }}
+        WEBSEC_INPUT_MAX_SOURCE_BYTES: ${{ inputs.max-source-bytes }}
         WEBSEC_INPUT_SBOM: ${{ inputs.sbom }}
         WEBSEC_INPUT_SARIF_IMPORT: ${{ inputs.sarif-import }}
         WEBSEC_INPUT_REQUIRE_COMPLETE: ${{ inputs.require-complete }}

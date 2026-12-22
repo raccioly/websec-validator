@@ -334,6 +334,7 @@ def _may_change_state(route: dict) -> bool:
 class TransportSecurityExtractor(Extractor):
     name = "transport_security"
     category = "exposure"
+    reads_whole_tree = True
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:
         frameworks = {f.lower() for f in (facts.get("stack") or {}).get("frameworks", [])}

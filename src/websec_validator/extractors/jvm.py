@@ -358,7 +358,7 @@ def _request_params(masked: str, text: str, position: int) -> list[str]:
 
 
 # A value of these types cannot carry SQL syntax once concatenated (`" WHERE id = " + id` with `long id`).
-_INERT_TYPES = re.compile(r"(?:java\.lang\.|java\.util\.|java\.math\.|java\.time\.)?(?:byte|short|int|long|float|double|boolean"
+INERT_TYPES = re.compile(r"(?:java\.lang\.|java\.util\.|java\.math\.|java\.time\.)?(?:byte|short|int|long|float|double|boolean"
                           r"|Byte|Short|Integer|Long|Float|Double|Boolean|BigInteger|BigDecimal|UUID|LocalDate|LocalDateTime"
                           r"|Instant|OffsetDateTime|ZonedDateTime)")
 
@@ -394,7 +394,7 @@ def sql_sinks(text: str) -> list[dict]:
         if not sql_expressions:
             continue
         params = dict(_request_params(masked, text, call.start()))
-        inert = {name for name, kind in params.items() if _INERT_TYPES.fullmatch(kind)}
+        inert = {name for name, kind in params.items() if INERT_TYPES.fullmatch(kind)}
         dynamic = []
         for expression in sql_expressions:
             dynamic.extend(op for op in dynamic_operands(expression, constants) if op not in inert)

@@ -26,8 +26,9 @@ untracked files, which is what an agent has just produced.
 HONEST LIMITS, surfaced in the verdict rather than buried in docs:
   * A scoped pass sees one slice of the repo. It is a fast retry signal, NOT a review, and the
     verdict says so in `scope_note`.
-  * Cross-file evidence outside the scope is not consulted. Measured on this project, scoping never
-    INVENTED a finding (0 new across 17 files), which is the property that matters for a gate.
+  * Files outside the scope are not reported on. Evidence that a check needs from them (guards, routes,
+    "nowhere in the repository") is still read, so scoping never INVENTS a finding, which is the
+    property that matters for a gate.
   * `missed` paths were never analyzed. Their absence from the findings is not a clean result.
   * Some extractors read manifests directly (CI workflows; with OWASP Noir, a `wrangler.jsonc`
     route table) no matter what `--only` names, so a scoped pass can still produce a finding ATTRIBUTED to a file
@@ -160,7 +161,7 @@ def evaluate(root: Path, paths: list, threshold: str, *, version: str, scope_sou
     from . import findings, recon
     from .extractors.base import RepoContext
     root = Path(root)
-    facts = recon.build_facts(root, version, excludes, only=paths)
+    facts = recon.build_facts(root, version, excludes, only=paths or None)
     if scope_truncated:
         from .coverage import add_gap
         add_gap(facts, "gate_scope_limit", "changed-file selection exceeded the gate limit")
@@ -182,7 +183,8 @@ def _scope_key(path: str) -> str:
 def _named_paths(finding: dict, root: Path | None) -> list[str]:
     """Repository-relative paths a finding names: its `file` and its `location` minus :line."""
     out = []
-    for value in (finding.get("file"), finding.get("location")):
+    members = [row.get("file") for row in finding.get("members") or [] if isinstance(row, dict)]
+    for value in (finding.get("file"), finding.get("location"), *members):
         value = re.sub(r":L?\d+(?::\d+)?$", "", str(value or "").replace("\\", "/"))
         if not value:
             continue
@@ -273,6 +275,11 @@ def verdict(ledger: dict, facts: dict, threshold: str, *, scope_source: str = "e
     for f in ledger.get("findings", []) or []:
         state = scope_state(f, scope.get("requested") or [], root)
         (outside if state == "outside-scope" else in_scope).append((f, state))
+    # Routes outside the scope are not evaluated at all. Those in a configuration file are listed, so
+    # an edit that leaves one alone still says where it is.
+    named = {f.get("file") or f.get("location") for f, _ in outside}
+    outside += [({"title": "Routes in this configuration file were not evaluated", "file": path}, "outside-scope")
+                for path in (facts.get("routes") or {}).get("outside_scope_config_files") or [] if path not in named]
     blocking = [(f, state) for f, state in in_scope if _blocks(f)]
     acknowledged = ledger.get("acknowledged", []) or []
     from .coverage import execution_errors
@@ -317,7 +324,7 @@ def verdict(ledger: dict, facts: dict, threshold: str, *, scope_source: str = "e
                           "reason": f.get("ack_reason")}
                          for f in acknowledged[:_LIST_CAP]],
         "scope_note": ("a scoped pass over the files just changed. This is a fast retry signal, not "
-                       "a review: cross-file evidence outside the scope was not consulted, and a "
+                       "a review: files outside the scope and repository-wide checks are not reported, and a "
                        "clean result here does not mean the repository is clean."),
     }
     if outside:

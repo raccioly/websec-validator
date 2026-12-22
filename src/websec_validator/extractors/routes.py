@@ -25,7 +25,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .base import SKIP_DIRS, Extractor, RepoContext, is_script_file, is_test_file, path_in_skip_dir, role_path
+from .base import CODE_EXT, SKIP_DIRS, Extractor, RepoContext, is_script_file, is_test_file, path_in_skip_dir, role_path
 from .prefilter import prefiltered
 from .profiles import service_for
 from .django_urls import analyze as analyze_django_urls
@@ -665,11 +665,30 @@ def _derive(routes: list) -> dict:
             "upload_candidates": dedup(upload), "auth_endpoints": dedup(auth_eps)}
 
 
+def _route_in_scope(ctx, row: dict) -> bool:
+    """Does the selection hold the file that registers or implements this route?"""
+    for key in ("code_path", "spec_path"):
+        value = str(row.get(key) or "")
+        if value and ctx.in_scope(ctx.rel(Path(value))):
+            return True
+    from .authz import _is_spec_derived, _spec_handler
+    source = str(row.get("spec_path") or row.get("code_path") or "")
+    if not source or not (row.get("spec_path") or _is_spec_derived(source.replace("\\", "/"))):
+        return False
+    # The document is outside the selection, but the operation it names may be implemented inside.
+    entry = dict(row, path=row["contract_path"]) if row.get("contract_path") else row
+    handler, _security, _name = _spec_handler(ctx, Path(source), entry)
+    return bool(handler) and ctx.in_scope(ctx.rel(Path(handler)))
+
+
 class RoutesExtractor(Extractor):
     name = "routes"
     category = "surface"
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:
+        # Route composition (mounts, URL includes, tRPC chains) crosses files, so the map is always
+        # built from the whole tree. The selection decides which routes are reported.
+        selection, ctx = ctx, getattr(ctx, "whole_tree", lambda: ctx)()
         noir_status: dict = {}
         eps = _noir_scan(ctx.root, getattr(ctx, "excludes", None), noir_status)
         # A stub/mock that ignores `status` leaves it empty: infer the legacy reading from `eps`.
@@ -831,6 +850,19 @@ class RoutesExtractor(Extractor):
                 _fx = {id(r) for r in fixture_routes}
                 routes = [r for r in routes if id(r) not in _fx]
 
+        selection.all_endpoints = routes
+        outside_scope, outside_configs = 0, []
+        if selection is not ctx:
+            selected = [row for row in routes if _route_in_scope(selection, row)]
+            kept = {id(row) for row in selected}
+            outside = [row for row in routes if id(row) not in kept]
+            outside_scope = len(outside)
+            # A route table in a configuration file is easy to miss: name those files.
+            outside_configs = sorted({rel for rel in (ctx.rel(Path(str(row.get("code_path") or ""))) for row in outside)
+                                      if Path(rel).suffix and Path(rel).suffix.lower() not in CODE_EXT})
+            routes = selected
+            fixture_routes = [row for row in fixture_routes if _route_in_scope(selection, row)]
+
         by_method: dict = {}
         by_tech: dict = {}
         for r in routes:
@@ -838,9 +870,9 @@ class RoutesExtractor(Extractor):
             by_tech[r["technology"]] = by_tech.get(r["technology"], 0) + 1
         # P1: surface-coverage confidence — many handler-ish fns but few routes ⇒ discovery likely
         # INCOMPLETE (hand-rolled / dynamic routing). An empty §3 then means "unmapped", not "clean".
-        handler_sigs = _handler_signal_count(ctx)
+        handler_sigs = _handler_signal_count(selection)
         coverage_warning = None
-        if handler_sigs >= 5 and len(routes) <= handler_sigs // 3:
+        if selection is ctx and handler_sigs >= 5 and len(routes) <= handler_sigs // 3:
             coverage_warning = (f"⚠ surface-coverage: mapped {len(routes)} route(s) but found ~{handler_sigs} "
                                 "handler-ish function(s) — route discovery is likely INCOMPLETE (a hand-rolled or "
                                 "dynamic router the engine can't follow). Treat empty §3 candidate lists as "
@@ -871,6 +903,9 @@ class RoutesExtractor(Extractor):
             "connexion": connexion,
             "trpc": trpc,
         }
+        if selection is not ctx:
+            out["outside_scope_excluded"] = outside_scope
+            out["outside_scope_config_files"] = outside_configs[:50]
         if spec_derived:
             from collections import Counter
             srcs = Counter(r["code_path"] for r in spec_derived)

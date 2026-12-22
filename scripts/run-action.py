@@ -46,6 +46,8 @@ def render_summary_md(envelope: dict, exit_code: int, run_dir: Path) -> str:
             f"Reopened: {int(baseline_diff.get('reopened_count', 0))} · "
             f"No longer observed: {int(baseline_diff.get('no_longer_observed_count', 0))}",
         ])
+        if baseline_diff.get("not_evaluated_count"):
+            lines.append(f"- Outside the selected files, not evaluated: {int(baseline_diff['not_evaluated_count'])}")
         if baseline_diff.get("ruleset_changed"):
             mm = baseline_diff.get("ruleset_mismatch") or {}
             lines.append(
@@ -70,13 +72,17 @@ def run(main=None) -> int:
     values = {key: os.environ.get("WEBSEC_INPUT_" + key.upper().replace("-", "_"), default)
               for key, default in (("path", "."), ("out", "websec-out"), ("scan", "false"),
                                    ("fail-on", ""), ("baseline", ""), ("diff", ""),
+                                   ("only-changed", "false"), ("only", ""), ("max-source-bytes", ""),
                                    ("sbom", ""), ("sarif-import", ""),
                                    ("require-complete", "true"), ("scanners", ""))}
     if any(any(c in value for c in "\r\n\0") for value in values.values()):
         print("websec action: multiline/NUL inputs unsupported", file=sys.stderr)
         return 2
-    if any(values[key] not in {"true", "false"} for key in ("scan", "require-complete")):
-        print("websec action: scan and require-complete must be true or false", file=sys.stderr)
+    if any(values[key] not in {"true", "false"} for key in ("scan", "require-complete", "only-changed")):
+        print("websec action: scan, require-complete and only-changed must be true or false", file=sys.stderr)
+        return 2
+    if values["only-changed"] == "true" and not values["diff"]:
+        print("websec action: only-changed needs the diff input (for example origin/main)", file=sys.stderr)
         return 2
     if values["sbom"] and values["sbom"] not in {"cyclonedx", "spdx"}:
         print("websec action: sbom must be cyclonedx or spdx", file=sys.stderr)
@@ -86,12 +92,15 @@ def run(main=None) -> int:
         print("websec action: sarif-import supports at most 8 reports", file=sys.stderr)
         return 2
     args = ["run", values["path"], "--out", values["out"], "--format", "json"]
-    for key in ("scan", "require-complete"):
+    for key in ("scan", "require-complete", "only-changed"):
         if values[key] == "true":
             args.append("--" + key)
-    for key in ("fail-on", "baseline", "diff", "sbom", "scanners"):
+    for key in ("fail-on", "baseline", "diff", "max-source-bytes", "sbom", "scanners"):
         if values[key]:
             args.extend(["--" + key, values[key]])
+    for item in values["only"].split(","):
+        if item.strip():
+            args.extend(["--only", item.strip()])
     for item in sarif_imports:
         args.extend(["--sarif", item])
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as capture:

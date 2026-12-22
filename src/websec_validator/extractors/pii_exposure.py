@@ -142,6 +142,7 @@ def _projected_binding(code: str, position: int, argument: str, scopes: list[dic
 class PiiExposureExtractor(Extractor):
     name = "pii_exposure"
     category = "exposure"
+    reads_whole_tree = True
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:
         texts = []

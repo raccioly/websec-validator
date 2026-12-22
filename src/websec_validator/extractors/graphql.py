@@ -61,6 +61,7 @@ APPSYNC_LIMITING = prefiltered(r"\bqueryDepthLimit\b|\bresolverCountLimit\b")
 class GraphQLExtractor(Extractor):
     name = "graphql"
     category = "surface"
+    reads_whole_tree = True
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:
         frameworks = set((facts.get("stack") or {}).get("frameworks", []))

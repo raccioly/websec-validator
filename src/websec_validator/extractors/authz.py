@@ -194,10 +194,10 @@ def _spec_handler(ctx: RepoContext, spec: Path, endpoint: dict) -> tuple:
 
 class _ServiceContext:
     """A view of the existing reader, not another filesystem walk or read policy."""
-    def __init__(self, context, service, inventory):
+    def __init__(self, context, service, files, selected):
         self.context, self.service = context, service
-        self.code_files = [path for path in context.code_files
-                           if service_for(inventory, context.rel(path)).get("id") == service["id"]]
+        self.code_files = files                 # where guards are looked for
+        self.selected_files = selected          # what is reported
         self.service_scoped = True
 
     def __getattr__(self, name):
@@ -715,10 +715,23 @@ class AuthzExtractor(Extractor):
         inventory = (facts.get("stack") or getattr(ctx, "stack", {})).get("service_inventory", [])
         if inventory and not getattr(ctx, "service_scoped", False):
             results = []
+            whole = getattr(ctx, "whole_tree", lambda: ctx)()
+
+            def by_service(rows, rel_of) -> dict:
+                grouped: dict = {}
+                for row in rows:
+                    grouped.setdefault(service_for(inventory, rel_of(row)).get("id"), []).append(row)
+                return grouped
+
+            selected = by_service(ctx.code_files, ctx.rel)
+            files = by_service(whole.code_files, ctx.rel) if whole is not ctx else selected
+            routed = by_service(endpoints, lambda row: ctx.rel(Path(row["code_path"])) if row.get("code_path") else "")
             for service in inventory:
-                own_endpoints = [endpoint for endpoint in endpoints
-                                 if service_for(inventory, ctx.rel(Path(endpoint["code_path"])) if endpoint.get("code_path") else "").get("id") == service["id"]]
-                scoped = _ServiceContext(ctx, service, inventory)
+                own_endpoints = routed.get(service["id"], [])
+                own_files = selected.get(service["id"], [])
+                # A guard can be anywhere in the service, so a narrowed run still reads all of it.
+                scoped = _ServiceContext(whole, service, files.get(service["id"], []) if own_endpoints else own_files,
+                                         own_files)
                 result = self.extract(scoped, {"routes": {"endpoints": own_endpoints}, "stack": service})
                 for row in result["endpoint_guards"]:
                     row["service_id"] = service["id"]
@@ -753,6 +766,9 @@ class AuthzExtractor(Extractor):
                                               "next_middleware": result["next_middleware"]} for service, result in results]
             combined["note"] = "Authorization hints are scoped to the nearest service manifest. Hook inheritance across files or ambiguous framework instances remains unverified."
             return combined
+        selected_files = getattr(ctx, "selected_files", ctx.code_files)
+        if endpoints and not getattr(ctx, "service_scoped", False):
+            ctx = getattr(ctx, "whole_tree", lambda: ctx)()
         mw = _parse_next_middleware(ctx)
         mw_auth = mw.get("is_auth", False)
 
@@ -802,6 +818,10 @@ class AuthzExtractor(Extractor):
                     root_ctx._spring_security = spring
                 except AttributeError:
                     pass
+        # Service files the read budget left out. A guard may be in one of them, so "no guard" is
+        # undecided for this service, not a finding about its code.
+        skipped = set(getattr(ctx, "byte_budget_exceeded", None) or [])
+        own_unread = skipped & {ctx.rel(path) for path in ctx.code_files} if skipped else set()
         protected = no_guard = unknown = 0
         no_guard_writes, egs = [], []
         fastapi_by_file = {}
@@ -891,6 +911,12 @@ class AuthzExtractor(Extractor):
                 # #250: a Mule listener is usually protected by API Manager policies that live outside
                 # the repository, so a missing in-code guard is an unverified lead, never HIGH.
                 egs[-1].update(central_auth_unresolved=True, central_auth_note=e["central_auth_note"])
+            if skipped and analyzed and not guarded and not (spring_row or {}).get("public_rule"):
+                unread = own_unread or (spring.unread(relcp, skipped) if spring and relcp else set())
+                if unread:
+                    egs[-1].update(central_auth_unresolved=True, central_auth_note=(
+                        f"{len(unread)} file(s) that may hold the guard were not read because the read budget was "
+                        "exhausted; see the coverage warning"))
             if spring_row:
                 row = egs[-1]
                 row["unverified_controls"] += [] if guarded else spring_row["unverified"]
@@ -900,6 +926,8 @@ class AuthzExtractor(Extractor):
                     row["public_rule"] = spring_row["public_rule"]
                 if spring_row.get("central_unresolved") and not guarded:
                     row["central_auth_unresolved"] = True
+                    if spring_row.get("central_note"):
+                        row["central_auth_note"] = spring_row["central_note"]
             if guarded:
                 protected += 1
             elif not analyzed:
@@ -911,8 +939,8 @@ class AuthzExtractor(Extractor):
 
         # F5: executable auth context and decoder call in the same lexical scope.
         unsafe_decoders = []
-        for _p, rel, text in ctx.iter_code():
-            unsafe_decoders.extend(_unsafe_decoder_sites(text, rel, _p.suffix))
+        for _p in selected_files:
+            unsafe_decoders.extend(_unsafe_decoder_sites(ctx.text(_p), ctx.rel(_p), _p.suffix))
 
         # Only the guard containing the decoder supplies an at-risk route hint.
         # Sibling guards do not inherit the signal; actual token trust still needs
