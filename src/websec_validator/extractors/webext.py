@@ -25,21 +25,22 @@ import json
 import re
 
 from .base import Extractor, RepoContext
+from .prefilter import prefiltered
 from .syntax import expression_end, guarded_body, in_literal, js_functions, split_arguments, without_comments
 
 # extension storage a tier/plan can be (user-)read from
-EXT_STORAGE = re.compile(r"chrome\.storage\.(?:local|sync|managed)|browser\.storage\.(?:local|sync)|\blocalStorage\b")
+EXT_STORAGE = prefiltered(r"chrome\.storage\.(?:local|sync|managed)|browser\.storage\.(?:local|sync)|\blocalStorage\b")
 # a paid-tier / entitlement gate: a level/tier/plan value used in a comparison, or compared against a
 # TIERS/PRO/PREMIUM constant. Matched as code (a comparison operator) so a prose mention doesn't fire.
-ENTITLEMENT_GATE = re.compile(
+ENTITLEMENT_GATE = prefiltered(
     r"(?:userLevel|\.level|\btier\b|\bplan\b|\bentitlement)\s*[<>]=?"
     r"|[<>]=?\s*TIERS?\.|[<>]=?\s*(?:PRO|PREMIUM|PAID|PLUS)\b", re.I)
 # the file is extension code (uses the extension API surface)
-EXT_API = re.compile(r"\bchrome\.\w+|\bbrowser\.(?:runtime|storage|tabs)\b")
+EXT_API = prefiltered(r"\bchrome\.\w+|\bbrowser\.(?:runtime|storage|tabs)\b")
 # an externally-reachable message listener (web pages / other extensions) — the real trust boundary
-ON_MESSAGE_EXTERNAL = re.compile(r"\.onMessageExternal\.addListener")
+ON_MESSAGE_EXTERNAL = prefiltered(r"\.onMessageExternal\.addListener")
 # a host match pattern granting all-web access
-BROAD_HOST = re.compile(r"<all_urls>|\*://\*/\*|https?://\*/\*")
+BROAD_HOST = prefiltered(r"<all_urls>|\*://\*/\*|https?://\*/\*")
 
 
 # `const { origin } = sender;` before the guard is the common modern shape, and it was uncredited:
@@ -58,11 +59,11 @@ BROAD_HOST = re.compile(r"<all_urls>|\*://\*/\*|https?://\*/\*")
 #     checked would not be the value used,
 #   * the prologue must be inert: no call, no await, no increment.
 _ALIAS_PROP = r"(?:id|origin|url)"
-_ALIAS_DESTRUCTURE = re.compile(
+_ALIAS_DESTRUCTURE = prefiltered(
     r"^(?:const|let|var)\s*\{\s*([^{}=;]+?)\s*\}\s*=\s*(\w[\w$]*)\s*;?$")
-_ALIAS_ASSIGN = re.compile(
+_ALIAS_ASSIGN = prefiltered(
     r"^(?:const|let|var)\s+([\w$]+)\s*=\s*(\w[\w$]*)\s*\??\.\s*(" + _ALIAS_PROP + r")\s*;?$")
-_INERT = re.compile(r"""^[\w$\s{}:,.?\[\]'"=-]*$""")
+_INERT = prefiltered(r"""^[\w$\s{}:,.?\[\]'"=-]*$""")
 
 
 def _resolve_sender_aliases(body: str, sender: str) -> str:

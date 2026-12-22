@@ -19,8 +19,12 @@ from functools import wraps
 from pathlib import Path
 
 MAX_EXPRESSION = 8192
-MAX_DERIVED_TEXT_BYTES = 32 * 1024 * 1024
-MAX_DERIVED_TEXT_ENTRIES = 1024
+# Large enough for every file of a large monorepo: a least-recently-used cache smaller than the
+# tree gets no hit at all, because each extractor walks the files in the same order. These are
+# ceilings; a small repository retains only its own text.
+MAX_DERIVED_TEXT_BYTES = 512 * 1024 * 1024
+MAX_DERIVED_TEXT_ENTRIES = 100_000
+MAX_LITERAL_ENTRIES = 1024               # lists of offsets are much larger than the text they index
 
 
 class _TextCache:
@@ -31,6 +35,8 @@ class _TextCache:
         self.max_entries = max(0, max_entries)
         self.entries = OrderedDict()
         self.literal_entries = OrderedDict()
+        self.derived_entries = OrderedDict()
+        self.derived_bytes = 0
         self.retained_bytes = 0
 
     def transform(self, text: str, suffix: str) -> str:
@@ -53,6 +59,26 @@ class _TextCache:
         self.retained_bytes += size
         return result
 
+    def derived(self, kind: str, text: str, compute):
+        """Reuse a pure function of one text. Callers must not modify the returned value."""
+        key = (kind, text)
+        cached = self.derived_entries.get(key)
+        if cached is not None:
+            self.derived_entries.move_to_end(key)
+            return cached[0]
+        result = compute(text)
+        # A masked copy costs its length; a list of function spans is far smaller than its source.
+        size = sys.getsizeof(text) + (sys.getsizeof(result) if isinstance(result, str) else 200 * len(result))
+        if not self.max_entries or size > self.max_bytes:
+            return result
+        while self.derived_entries and (len(self.derived_entries) >= self.max_entries
+                                        or self.derived_bytes + size > self.max_bytes):
+            _, (_, removed_size) = self.derived_entries.popitem(last=False)
+            self.derived_bytes -= removed_size
+        self.derived_entries[key] = (result, size)
+        self.derived_bytes += size
+        return result
+
     def literal_ranges(self, text: str) -> tuple[list[int], list[int]]:
         cached = self.literal_entries.get(text)
         if cached is not None:
@@ -60,7 +86,7 @@ class _TextCache:
             return cached
         ranges = _compute_literal_ranges(text)
         if self.max_entries and len(text) <= self.max_bytes:
-            while len(self.literal_entries) >= self.max_entries:
+            while len(self.literal_entries) >= min(self.max_entries, MAX_LITERAL_ENTRIES):
                 self.literal_entries.popitem(last=False)
             self.literal_entries[text] = ranges
         return ranges
@@ -68,6 +94,8 @@ class _TextCache:
     def clear(self) -> None:
         self.entries.clear()
         self.literal_entries.clear()
+        self.derived_entries.clear()
+        self.derived_bytes = 0
         self.retained_bytes = 0
 
 
@@ -85,6 +113,20 @@ def derived_text_cache(*, max_bytes: int | None = None, max_entries: int | None 
     finally:
         _TEXT_CACHE.reset(token)
         cache.clear()
+
+
+_DERIVED_MIN_CHARS = 256                  # shorter expressions cost less to compute than to look up
+
+
+def reuse_derived(function):
+    """Compute a pure `function(text)` once for each text of a scan (no reuse outside a scan)."""
+    @wraps(function)
+    def reused(text: str):
+        cache = _TEXT_CACHE.get()
+        if cache is None or len(text) < _DERIVED_MIN_CHARS:
+            return function(text)
+        return cache.derived(function.__qualname__, text, function)
+    return reused
 
 
 def with_derived_text_cache(function):
@@ -110,6 +152,10 @@ _HASH_COMMENT_OR_QUOTE = re.compile(r'''["'`]|//|/\*|#''')
 _HASH_ONLY_OR_QUOTE = re.compile(r'''["']|#''')
 _NONSPACE = re.compile(r"\S")
 _LITERAL_RE = re.compile(r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`''')
+
+_NOT_NEWLINE = re.compile(r"[^\n]")
+_STRING_BODY = {quote: re.compile(r"(?:[^\\" + quote + r"]++|\\.)*+", re.S) for quote in "\"'`"}
+_JS_MARK = re.compile(r"""["'`()\[\]{}]""")
 
 _LEXEME = re.compile(r'''["'`]|<!--|//|/\*|/''')
 _STRING = {quote: re.compile(quote + r'(?:\\.|[^' + quote + r'\\])*' + quote, re.S) for quote in '"\'`'}
@@ -212,8 +258,8 @@ def _without_comments(text: str, suffix: str = "") -> str:
             return text
     elif not any(marker in text for marker in ('//', '/*', '<!--')):
         return text
-    chars = list(text)
     if suffix == ".py":
+        chars = list(text)
         offsets = [0]
         for line in text.splitlines(keepends=True):
             offsets.append(offsets[-1] + len(line))
@@ -230,37 +276,34 @@ def _without_comments(text: str, suffix: str = "") -> str:
     matcher = (_HASH_ONLY_OR_QUOTE if suffix in ('.rb', '.rake')
                else _HASH_COMMENT_OR_QUOTE if suffix == '.php'
                else _COMMENT_OR_QUOTE)
-    i = 0
-    while i < len(scan_text):
-        if scan_text[i] in "\"'`" and not (suffix in ('.rb', '.rake') and scan_text[i] == "`"):
-            quote = scan_text[i]
-            i += 1
-            while i < len(scan_text):
-                if scan_text[i] == "\\":
-                    i += 2
-                elif scan_text[i] == quote:
-                    i += 1
-                    break
-                else:
-                    i += 1
-        elif scan_text.startswith(("//", "/*", "<!--"), i) or (suffix in ('.rb', '.rake', '.php') and scan_text[i] == '#'):
-            start = i
-            if scan_text.startswith("//", i) or (suffix in ('.rb', '.rake', '.php') and scan_text[i] == '#'):
-                end = scan_text.find("\n", i)
-                i = len(scan_text) if end < 0 else end
-            else:
-                closing = "-->" if scan_text.startswith("<!--", i) else "*/"
-                end = scan_text.find(closing, i + 2)
-                i = len(scan_text) if end < 0 else end + len(closing)
-            for j in range(start, i):
-                if chars[j] != "\n":
-                    chars[j] = " "
-        else:
+    pieces, done, i, size = [], 0, 0, len(scan_text)
+    hash_comments = suffix in ('.rb', '.rake', '.php')
+    while i < size:
+        # The Ruby and PHP matchers leave out markers that still open a comment right here.
+        if not (hash_comments and scan_text.startswith(("//", "/*", "<!--"), i)):
             marker = matcher.search(scan_text, i)
             if marker is None:
                 break
             i = marker.start()
-    return "".join(chars)
+        if scan_text[i] in "\"'`":
+            quote = scan_text[i]
+            i = _STRING_BODY[quote].match(scan_text, i + 1).end()
+            i = i + 1 if i < size and scan_text[i] == quote else size
+            continue
+        start = i
+        if scan_text.startswith("//", i) or (hash_comments and scan_text[i] == '#'):
+            end = scan_text.find("\n", i)
+            i = size if end < 0 else end
+        else:
+            closing = "-->" if scan_text.startswith("<!--", i) else "*/"
+            end = scan_text.find(closing, i + 2)
+            i = size if end < 0 else end + len(closing)
+        pieces += (text[done:start], _NOT_NEWLINE.sub(" ", text[start:i]))
+        done = i
+    if not pieces:
+        return text
+    pieces.append(text[done:])
+    return "".join(pieces)
 
 
 def expression_end(text: str, start: int, *, closing: str | None = None) -> int:
@@ -463,6 +506,7 @@ def object_properties(value: str, *, header_names: bool = False) -> dict | None:
     return properties
 
 
+@reuse_derived
 def js_functions(text: str) -> list[dict]:
     """Locate ordinary JS scopes with one lexical pass and bounded header work.
 
@@ -470,41 +514,35 @@ def js_functions(text: str) -> list[dict]:
     bodies are returned with complete=False and no safety-creditable parameters;
     no function-count cap silently discards the tail. This is not a JS parser.
     """
-    chars = list(text)
     pairs, stack = {}, []
-    i = 0
-    while i < len(text):
-        char = text[i]
+    pieces, done, i, size = [], 0, 0, len(text)
+    while True:
+        mark = _JS_MARK.search(text, i)
+        if mark is None:
+            break
+        char, i = mark[0], mark.end()
         if char in "\"'`":
-            quote, start = char, i
-            i += 1
-            while i < len(text):
-                if text[i] == "\\":
-                    i += 2
-                elif text[i] == quote:
-                    i += 1
-                    break
-                else:
-                    i += 1
-            chars[start:i] = " " * (min(i, len(text)) - start)
-            continue
-        if char in "([{":
-            stack.append((char, i))
-        elif char in ")]}":
-            if stack and stack[-1][0] == {")": "(", "]": "[", "}": "{"}[char]:
-                _, opening = stack.pop()
-                pairs[opening] = i
-            else:
-                stack.clear()  # malformed nesting cannot establish a complete scope
-        i += 1
-    masked = "".join(chars)
+            start = i - 1
+            i = _STRING_BODY[char].match(text, i).end()
+            i = i + 1 if i < size and text[i] == char else size
+            pieces += (text[done:start], " " * (i - start))
+            done = i
+        elif char in "([{":
+            stack.append((char, i - 1))
+        elif stack and stack[-1][0] == {")": "(", "]": "[", "}": "{"}[char]:
+            _, opening = stack.pop()
+            pairs[opening] = i - 1
+        else:
+            stack.clear()  # malformed nesting cannot establish a complete scope
+    pieces.append(text[done:])
+    masked = "".join(pieces)
     scopes = []
     # Bound aggregate body copies under pathological deep nesting as well as the
     # size of any one control proof. Incomplete records retain their full offsets.
     copy_budget = 8 * len(text) + MAX_EXPRESSION
-    for opening in (index for index, char in enumerate(masked) if char == "("):
-        closing = pairs.get(opening)
-        if closing is None or closing - opening > 502 or "(" in masked[opening+1:closing]:
+    for opening in sorted(index for index in pairs if masked[index] == "("):
+        closing = pairs[opening]
+        if closing - opening > 502 or "(" in masked[opening+1:closing]:
             continue
         after = closing + 1
         while after < len(text) and masked[after].isspace():

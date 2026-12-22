@@ -341,8 +341,8 @@ is a backlog item. The same finding on the edit that caused it is a retry.
 Completed-but-incomplete scoped analysis also blocks the loop, because an inventoried path is not a
 successfully read source file. Only unexpected internal crashes fail open, with a loud diagnostic.
 
-The gate is deliberately *not* a smaller review. It scopes the analysis, not the report. It does not
-consult cross-file evidence outside that scope. It writes nothing and never advances an accepted
+The gate is deliberately *not* a smaller review. It scopes the analysis, not only the report. It reads
+guards and routes from the whole repository, but it does not report on files outside that scope. It writes nothing and never advances an accepted
 baseline. `websec run --only <path>` applies the same idea to a full run. It narrows what is
 *analyzed*, not only what is printed. So the coverage record reports the narrowed scope and does not
 imply that the untouched paths were examined and found clean. A clean gate does not mean the repository is

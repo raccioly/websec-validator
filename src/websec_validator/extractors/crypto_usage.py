@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 
 from .base import Extractor, RepoContext, is_client_file, is_test_file
+from .prefilter import prefiltered
 from .syntax import (call_expression, expression_end, in_literal, js_functions,
                      object_properties, split_arguments, without_comments, server_file)
 
@@ -34,31 +35,31 @@ _PW_METADATA = (r"_?(?:reset_?(?:token|url|code|link)|attempt_?count|file_?(?:pa
                 r"|less_?(?:token|auth)|id)")
 _PW = r"(?:password|passwd|passphrase|\bpwd\b|userPassword|plainPassword)(?!" + _PW_METADATA + r"\b)"
 # a fast digest fed a password-shaped value (either arg order, within a small window)
-WEAK_PW_HASH = re.compile(
+WEAK_PW_HASH = prefiltered(
     r"createHash\s*\(\s*['\"](?:md5|sha1|sha256|sha224)['\"]\s*\)[\s\S]{0,160}?\.update\s*\([^)]*" + _PW
     + r"|hashlib\.(?:md5|sha1|sha256|sha224)\s*\([^)]*" + _PW
     + r"|(?:md5|sha1|sha256)\s*\([^)]*" + _PW + r"[^)]*\)\.(?:hexdigest|digest)", re.I)
 # a password-auth context + a fast hash + no strong KDF in the file — catches the case where the
 # password is renamed (`sha256Hex(password)` → `createHash('sha256').update(input)`) so the token
 # isn't adjacent to the hash, but the file is clearly hashing a credential the weak way.
-PW_CONTEXT = re.compile(r"verify\w*[Pp]assword|hash\w*[Pp]assword|compare\w*[Pp]assword|"
+PW_CONTEXT = prefiltered(r"verify\w*[Pp]assword|hash\w*[Pp]assword|compare\w*[Pp]assword|"
                         r"[Pp]asswordHash|checkPassword|passwordDigest|set\w*[Pp]assword", re.I)
-FAST_HASH = re.compile(r"createHash\s*\(\s*['\"](?:md5|sha1|sha256|sha224)['\"]|hashlib\.(?:md5|sha1|sha256|sha224)\b", re.I)
-STRONG_KDF = re.compile(r"\bbcrypt\b|\bargon2|\bscrypt\b|\bpbkdf2\b", re.I)
+FAST_HASH = prefiltered(r"createHash\s*\(\s*['\"](?:md5|sha1|sha256|sha224)['\"]|hashlib\.(?:md5|sha1|sha256|sha224)\b", re.I)
+STRONG_KDF = prefiltered(r"\bbcrypt\b|\bargon2|\bscrypt\b|\bpbkdf2\b", re.I)
 # PKCE (RFC 7636) MANDATES a SHA-256 digest over the code_verifier to build the code_challenge. That's a
 # createHash('sha256') sitting in an auth file, but its input is a VERIFIER, not a password — flagging it
 # weak-password-hash is a false positive (real repos: a real Next.js app, a real app OAuth adapters).
-PKCE_CONTEXT = re.compile(r"code_challenge|code_verifier|codeVerifier|codeChallenge|\bS256\b|\bPKCE\b", re.I)
-JWT_VERIFY = re.compile(r"\bjwtVerify\s*\(|\bjwt\.verify\s*\(|\bjwtv2\.verify\s*\(|verifyJwt\s*\(", re.I)
-JWT_ALGS = re.compile(r"algorithms?\s*[:=]|['\"]alg['\"]\s*:", re.I)
+PKCE_CONTEXT = prefiltered(r"code_challenge|code_verifier|codeVerifier|codeChallenge|\bS256\b|\bPKCE\b", re.I)
+JWT_VERIFY = prefiltered(r"\bjwtVerify\s*\(|\bjwt\.verify\s*\(|\bjwtv2\.verify\s*\(|verifyJwt\s*\(", re.I)
+JWT_ALGS = prefiltered(r"algorithms?\s*[:=]|['\"]alg['\"]\s*:", re.I)
 # a public hash of an identity field, used as a security principal / tenant key
-PRINCIPAL_HASH = re.compile(
+PRINCIPAL_HASH = prefiltered(
     r"createHash\s*\(\s*['\"]sha256['\"]\s*\)[\s\S]{0,100}?\.update\s*\([^)]*\b(?:email|userId|user_id|username|userEmail|sub)\b"
     r"|hashlib\.sha256\s*\([^)]*\b(?:email|user_id|username)\b", re.I)
-PRINCIPAL_USE = re.compile(r"\b(?:tenant_?Id|user_?Id|set_config\s*\(\s*['\"]app\.|app\.user_id|principal|formatUuid|asUuid|toUuid)\b", re.I)
-_PRINCIPAL_NAME = re.compile(r'(?:tenant_?id|user_?id|principal)', re.I)
-_HASH_ASSIGN = re.compile(r'(?<![\w$.])(?:\b(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*=(?!=)')
-_PRINCIPAL_CONVERT = re.compile(r'\b(?:formatUuid|asUuid|toUuid)\s*\(')
+PRINCIPAL_USE = prefiltered(r"\b(?:tenant_?Id|user_?Id|set_config\s*\(\s*['\"]app\.|app\.user_id|principal|formatUuid|asUuid|toUuid)\b", re.I)
+_PRINCIPAL_NAME = prefiltered(r'(?:tenant_?id|user_?id|principal)', re.I)
+_HASH_ASSIGN = prefiltered(r'(?<![\w$.])(?:\b(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*=(?!=)')
+_PRINCIPAL_CONVERT = prefiltered(r'\b(?:formatUuid|asUuid|toUuid)\s*\(')
 MAX_HASH_SOURCE = 512 * 1024
 MAX_HASH_SCOPES = 128
 MAX_HASH_EVENTS = 2048
@@ -227,8 +228,8 @@ def _hibp_digest_positions(source: str) -> set[int]:
 _TIMING_LITERAL = (r'"""(?:\\.|(?!""")[^\\])*"""'
                    r"|'''(?:\\.|(?!''')[^\\])*'''"
                    r'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`''')
-_TIMING_ITEMS = re.compile(_TIMING_LITERAL + r"|(?P<comparison>!==|===|!=|==)")
-_CREDENTIAL_NAME = re.compile(
+_TIMING_ITEMS = prefiltered(_TIMING_LITERAL + r"|(?P<comparison>!==|===|!=|==)")
+_CREDENTIAL_NAME = prefiltered(
     r"\b[\w$]*(?:authorization|signature|hmac|token|password|passwd|passphrase|secret|api[_-]?key)[\w$]*\b"
     r"|\bexpectedAuth\b", re.I)
 MAX_COMPARISON_OPERAND = 1024
@@ -296,18 +297,18 @@ def _unparenthesized(value: str) -> str:
 
 
 # Identifier-shaped arguments: not credentials, so hashing them weakly is not a password-hash bug.
-_NON_CREDENTIAL_ARGUMENT = re.compile(
+_NON_CREDENTIAL_ARGUMENT = prefiltered(
     r"(?:^|\.)(?:id|email|userId|user_id|tenantId|tenant_id|password" + _PW_METADATA + r")$", re.I)
 
 # A digest whose WHOLE argument is a fresh random value is a nonce/etag, not a password hash (#182,
 # hardened). Anchored with fullmatch: `md5(password.toString())`, `md5(Math.random() + pw)` and
 # `md5(JSON.stringify({password}))` are NOT exempt — only an argument that IS the random source.
-_NONCE_ARGUMENT = re.compile(
+_NONCE_ARGUMENT = prefiltered(
     r"Math\s*\.\s*random\(\s*\)(?:\s*\.\s*toString\(\s*\d*\s*\))?(?:\s*\.\s*(?:slice|substring|substr)\(\s*\d+\s*(?:,\s*\d+\s*)?\))?"
     r"|(?:uuid\s*\.\s*v4|uuidv4|(?:crypto\s*\.\s*)?randomUUID)\(\s*\)"
     r"|(?:crypto\s*\.\s*)?randomBytes\(\s*\d+\s*\)(?:\s*\.\s*toString\(\s*['\"][\w-]+['\"]\s*\))?")
-_STRINGIFY_ARGUMENT = re.compile(r"JSON\.stringify\(\s*([A-Za-z_$][\w$]*)((?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*\)")
-_PASSWORDISH = re.compile(r"pass|pwd|\bpw\b|\bpw_|credential|secret|token", re.I)
+_STRINGIFY_ARGUMENT = prefiltered(r"JSON\.stringify\(\s*([A-Za-z_$][\w$]*)((?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*\)")
+_PASSWORDISH = prefiltered(r"pass|pwd|\bpw\b|\bpw_|credential|secret|token", re.I)
 
 
 def _nonce_argument(argument: str, scope: dict) -> bool:
@@ -528,8 +529,8 @@ def _interpolated_comparison(literal: str, suffix: str, depth: int, *, python: b
     return None
 
 
-_REPLACE_CALL = re.compile(r"\.\s*replace(?:All)?\s*\(\s*/")
-_CALLBACK_HEAD = re.compile(r"\s*,\s*(?:async\s+)?(?:function\b\s*[\w$]*\s*)?\(([^()]*)\)\s*(?:=>)?\s*")
+_REPLACE_CALL = prefiltered(r"\.\s*replace(?:All)?\s*\(\s*/")
+_CALLBACK_HEAD = prefiltered(r"\s*,\s*(?:async\s+)?(?:function\b\s*[\w$]*\s*)?\(([^()]*)\)\s*(?:=>)?\s*")
 _JS_SUFFIXES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"}
 
 

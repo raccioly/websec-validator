@@ -43,6 +43,7 @@ def _product_first(ctx: RepoContext, paths: list, repo_has_product: bool) -> lis
 class StackExtractor(Extractor):
     name = "stack"
     category = "inventory"
+    reads_whole_tree = True      # what the repository is does not depend on the selection
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:
         langs, frameworks, managers, datastores = set(), set(), set(), set()

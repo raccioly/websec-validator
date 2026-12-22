@@ -33,6 +33,7 @@ _TENANT_PATTERNS = {key: re.compile(re.escape(key) + _NOT_IDENTITY_WORD) for key
 class TenantExtractor(Extractor):
     name = "tenant"
     category = "authz"
+    reads_whole_tree = True
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:
         route_count = len((facts.get("routes") or {}).get("endpoints", []))

@@ -99,6 +99,21 @@ def compute(target: Path, ref: str) -> dict:
     return {"base": base, "files": files, "error": None, "repo_prefix": (prefix or "").strip()}
 
 
+def changed_paths(target: Path, ref: str) -> tuple[list[str], str | None]:
+    """→ (paths relative to the target, error): every file that `base...HEAD` adds, changes or renames.
+
+    Wider than `compute()`, whose hunks miss a pure rename: moving a file can move it into scope.
+    """
+    scope = compute(target, ref)
+    if scope.get("error"):
+        return [], scope["error"]
+    out, err = _git(target, "diff", "--relative", "--no-ext-diff", "--no-textconv", "--name-only", "-z",
+                    "--diff-filter=d", f"{scope['base']}...HEAD")
+    if err is not None:
+        return [], err or "git diff failed"
+    return sorted({p for p in (out or "").split("\0") if p} | set(scope["files"])), None
+
+
 def _norm(p: str) -> str:
     clean = (p or "").replace("\\", "/")
     while clean.startswith("./"):
@@ -136,6 +151,8 @@ def annotate(ledger: dict, scope: dict) -> dict:
     changed = untouched = in_hunk = 0
     for f in (ledger or {}).get("findings", []) or []:
         candidates = [f.get("location", ""), f.get("file", "")]
+        # One finding can stand for many routes; a change to any of their files is a change to it.
+        candidates += [row.get("file", "") for row in f.get("members") or [] if isinstance(row, dict)]
         state = "untouched"
         for cand in candidates:
             if cand and in_scope(cand, scope) == "in-changed-file":

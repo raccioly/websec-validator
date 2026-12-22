@@ -55,9 +55,11 @@ PROBED_SKIP_DIRS = {"build", "dist", "out", "target", "vendor", "coverage"}
 SKIPPED_CODE_PROBE_ENTRIES = 5000        # per skipped directory
 SKIPPED_CODE_PROBE_BUDGET = 50000        # per walk
 MAX_SKIPPED_CODE_DIRS = 50               # directories listed (the total count is always exact)
-MAX_FILES = 12000
+MAX_FILES = 50_000
 MAX_BYTES = 2_000_000
-MAX_SOURCE_BYTES = 64 * 1024 * 1024
+# A ceiling against exhausted memory, not a target: a run holds only what the tree contains. At 64 MiB
+# (0.28.0 and before) a 90 MiB monorepo lost a third of its files and most of its findings.
+MAX_SOURCE_BYTES = 512 * 1024 * 1024
 # #245: DATA inputs — dependency lockfiles and `.sql` schema/migration files — are read by the
 # dependency and schema extractors, not matched by the pattern extractors. They have their own
 # per-file cap and run-wide budget so a monorepo's lockfiles can no longer exhaust the source cache
@@ -263,10 +265,20 @@ def is_capacitor_web_copy(root: Path, rel: str) -> bool:
         return False
 
 
+def _relative_text(path: Path, root: Path) -> str:
+    """`path.relative_to(root).as_posix()`, without building a Path for each file of a large tree."""
+    text, prefix = str(path), str(root) + os.sep
+    if text.startswith(prefix):
+        return text[len(prefix):].replace(os.sep, "/")
+    return path.relative_to(root).as_posix()
+
+
 def _glob_matches(relative: Path, pattern: str) -> bool:
     """Path.rglob semantics, including zero or many directories for **."""
     names = relative.parts
     parts = ("**", *pattern.split("/"))
+    if all(part == "**" for part in parts[:-1]) and parts[-1] != "**":
+        return bool(names) and fnmatch.fnmatchcase(names[-1], parts[-1])
 
     @lru_cache(maxsize=None)
     def match(i: int, j: int) -> bool:
@@ -412,6 +424,10 @@ class RepoContext:
                     or self._root_identity != (selected_dev, selected_ino)):
                 raise ValueError("repository root changed after authorization")
         self.excludes = [e for e in (excludes or []) if e]
+        self._verified: dict[tuple[Path, bool], tuple[tuple, Path, tuple[int, int]]] = {}
+        self._rel_text: dict[str, str] = {}
+        self._name_index: dict[str, list[tuple[int, Path]]] = {}
+        self._name_indexed = 0
         self.include_fixtures = bool(include_fixtures)
         self._text: dict[tuple[Path, int], str] = {}
         self._text_metadata: dict[tuple[Path, int], dict] = {}
@@ -422,6 +438,8 @@ class RepoContext:
         self.data_bytes_read = 0
         self._apex_context: dict = {}
         self.byte_budget_exceeded: list[str] = []
+        # Bytes each budget was short of, so a partial run can name the exact value to pass.
+        self.budget_shortfall = {"source": 0, "data": 0}
         self.input_hashes: dict[str, str] = {}
         self.oversized: list[str] = []
         self.unreadable: list[str] = []
@@ -448,7 +466,9 @@ class RepoContext:
         self._files: list[Path] = []
         # Lexical spellings only, bounded by the walked inventory. This is not
         # an authorization cache: resolved targets and file state are rechecked.
-        self._relative_files: dict[Path, Path] = {}
+        self._relative_files: dict[Path, str] = {}
+        self._walking: str | None = None              # the directory `_walk` lists, never a symlink
+        self.build_modules: dict[str, str] = {}       # see jvm.build_module
         self.code_files: list[Path] = []
         # TWO-TIER ANALYSIS SCOPE (`only`). The tree is ALWAYS walked in full — walking is cheap
         # (~0.3s on a 315-file repo) while reading and matching is not, and the walk is what
@@ -465,7 +485,8 @@ class RepoContext:
         # Scope entries SPELLED as a directory (trailing `/`). Path() drops the slash, so it is
         # remembered here; an entry naming an existing directory is recognized in _apply_scope.
         self._scope_dirs_spelled: set[str] = set()
-        if only:
+        if only is not None:
+            # An empty list selects nothing (a pull request with no changed file), never everything.
             # Path() already drops a leading "./". `.lstrip("./")` used to follow it, and lstrip
             # removes CHARACTERS, not a prefix: `.github/scripts/triage.py` became
             # `github/scripts/triage.py`, matched nothing, and every code file under a
@@ -474,12 +495,19 @@ class RepoContext:
             self.scope = {Path(str(p)).as_posix() for p in only if str(p).strip()}
             self._scope_dirs_spelled = {Path(str(p)).as_posix() for p in only
                                         if str(p).strip() and str(p).replace("\\", "/").rstrip().endswith("/")}
+        self._scope_selects: set[str] = set()   # entries that select what lies below them
+        self._whole_tree = None
+        # Every route of the repository, whatever the scope. FACTS lists only the selected ones.
+        self.all_endpoints: list[dict] = []
         self.scope_requested: list[str] = sorted(self.scope) if self.scope else []
         self.scope_matched: list[str] = []
         self.scope_missed: list[str] = []
         self.stack: dict = {}
         if walk:
-            self._walk()
+            try:
+                self._walk()
+            finally:
+                self._walking = None
             self._apply_scope()
 
     @staticmethod
@@ -511,37 +539,54 @@ class RepoContext:
         """
         path = Path(path)
         path = path if path.is_absolute() else self.root / path
+        policy = (path, traversal)
+        if not directory:
+            # The traversal policy holds every rule of the direct one, so its approval serves both.
+            checked = self._recheck(policy) or (None if traversal else self._recheck((path, True)))
+            if checked is not None:
+                return checked
         try:
             relative = self._relative_files.get(path)
             if relative is None:
-                relative = path.relative_to(self.root)
+                relative = _relative_text(path, self.root)
         except ValueError:
             self._skip(path, "outside_root")
             return None
-        if ".." in relative.parts:
+        parts = relative.split("/")
+        if ".." in parts:
             self._skip(path, "outside_root")
             return None
-        if any(part.casefold() == ".local" for part in relative.parts):
+        if any(part.casefold() == ".local" for part in parts):
             self._skip(path, "private")
             return None
-        if self._excluded(relative.as_posix()):
+        if self._excluded(relative):
             self._skip(path, "excluded")
             return None
-        if traversal and any(part in SKIP_DIRS for part in role_parts(relative.as_posix(), directory=directory)):
+        if traversal and any(part in SKIP_DIRS for part in role_parts(relative, directory=directory)):
             self._skip(path, "skip_directory")
             return None
         try:
+            if traversal and not directory and self._walking is not None and str(path.parent) == self._walking:
+                # The walk approved this directory and enters no symlink, so a regular file in it
+                # resolves to its own path. A symlink takes the full check below. `_open_file` opens
+                # each component without following links, so a directory swapped later is refused.
+                info = os.lstat(path)
+                if stat.S_ISREG(info.st_mode):
+                    resolved = self._resolved_root / relative
+                    self._verified[policy] = (tuple(self.excludes), resolved, self._identity(info))
+                    return path, resolved, info
             resolved = path.resolve(strict=True)
-            target = resolved.relative_to(self._resolved_root)
-            if any(part.casefold() == ".local" for part in target.parts):
-                self._skip(path, "private")
-                return None
-            if self._excluded(target.as_posix()):
-                self._skip(path, "excluded")
-                return None
-            if traversal and any(part in SKIP_DIRS for part in role_parts(target.as_posix(), directory=directory)):
-                self._skip(path, "skip_directory")
-                return None
+            target = _relative_text(resolved, self._resolved_root)
+            if target != relative:            # an alias: its target must pass the same rules
+                if any(part.casefold() == ".local" for part in target.split("/")):
+                    self._skip(path, "private")
+                    return None
+                if self._excluded(target):
+                    self._skip(path, "excluded")
+                    return None
+                if traversal and any(part in SKIP_DIRS for part in role_parts(target, directory=directory)):
+                    self._skip(path, "skip_directory")
+                    return None
             info = resolved.stat()
         except ValueError:
             self._skip(path, "outside_root")
@@ -559,7 +604,34 @@ class RepoContext:
         if directory and path.is_symlink():
             self._skip(path, "directory_symlink")
             return None
+        if not directory:
+            self._verified[policy] = (tuple(self.excludes), resolved, self._identity(info))
         return path, resolved, info
+
+    def _recheck(self, policy: tuple[Path, bool]) -> tuple[Path, Path, os.stat_result] | None:
+        """The policy verdict for a path that already passed the full check, for one `lstat`.
+
+        Extractors read the same cached files dozens of times, and resolving every component each
+        time was a third of a large scan. The verdict is reused only when nothing it rests on moved:
+        the exclusions are the same, and the path is itself a regular file (never a symlink, whose
+        target can change) with the device and inode that were approved. Anything else, a replaced
+        file, a swapped parent or a deleted path, goes through the full check again. Reads stay
+        protected independently: `_open_file` refuses a symlink in any component of the approved
+        path and compares the opened file with this `lstat`.
+        """
+        verified = self._verified.get(policy)
+        if verified is None:
+            return None
+        excludes, resolved, identity = verified
+        try:
+            info = os.lstat(policy[0])
+        except OSError:
+            info = None
+        if (info is not None and stat.S_ISREG(info.st_mode) and self._identity(info) == identity
+                and excludes == tuple(self.excludes)):
+            return policy[0], resolved, info
+        del self._verified[policy]
+        return None
 
     def _walk_error(self, error: OSError) -> None:
         path = Path(error.filename) if error.filename else self.root
@@ -595,6 +667,7 @@ class RepoContext:
                     continue
                 kept.append(name)
             dirs[:] = kept
+            self._walking = str(parent)
             for name in sorted(files):
                 self.files_seen += 1
                 if self.files_seen > MAX_WALK_FILES:
@@ -605,7 +678,7 @@ class RepoContext:
                 if allowed is None:
                     continue
                 self._files.append(path)
-                self._relative_files[path] = path.relative_to(self.root)
+                self._relative_files[path] = _relative_text(path, self.root)
                 suffix = path.suffix.lower()
                 self.file_types[suffix or "<none>"] = self.file_types.get(suffix or "<none>", 0) + 1
                 dialect = classify_dialect(path, self.rel(path), allowed[1]) if suffix in _DIALECT_SUFFIXES else None
@@ -708,7 +781,7 @@ class RepoContext:
         self.all_code_files = list(self.code_files)
         if self.scope is None:
             return
-        dirs = self._scope_dirs()
+        dirs = self._scope_selects = self._scope_dirs()
         whole_tree = "." in dirs
         kept, hit = [], set()
         for path in self.code_files:
@@ -730,14 +803,39 @@ class RepoContext:
         self.scope_missed = sorted(self.scope - hit)
         self.code_files = kept
 
+    def in_scope(self, rel: str) -> bool:
+        """Is this repo-relative path part of the selection (every path, without `only`)?"""
+        if self.scope is None or rel in self.scope or "." in self._scope_selects:
+            return True
+        parts = rel.split("/")
+        return any("/".join(parts[:i]) in self._scope_selects for i in range(1, len(parts)))
+
+    def read_error(self, path: Path) -> str | None:
+        """Why `text(path)` returned nothing ("byte_budget_exceeded", "oversized", …); None after a real read."""
+        rel = self.rel(path)
+        return next((name for name in ("byte_budget_exceeded", "oversized", "unreadable") if rel in getattr(self, name)), None)
+
+    def whole_tree(self) -> "RepoContext | WholeTree":
+        """This reader with every code file in it, for evidence that lives outside the selection."""
+        if self.scope is None:
+            return self
+        if self._whole_tree is None:
+            self._whole_tree = WholeTree(self)
+        return self._whole_tree
+
     def rel(self, path: Path) -> str:
         relative = self._relative_files.get(path)
         if relative is not None:
-            return relative.as_posix()
-        try:
-            return Path(path).relative_to(self.root).as_posix()
-        except ValueError:
-            return str(path)
+            return relative
+        key = str(path)
+        relative = self._rel_text.get(key)
+        if relative is None:
+            try:
+                relative = Path(path).relative_to(self.root).as_posix()
+            except ValueError:
+                relative = key
+            self._rel_text[key] = relative
+        return relative
 
     def is_gitignored(self, rel: str) -> bool:
         """Does git IGNORE this repo-relative path? Cached; one `git check-ignore` per context.
@@ -835,6 +933,8 @@ class RepoContext:
                     self._text[key] = content.decode("utf-8", errors="ignore")
                     self._text_metadata[key] = {"sha256": hashlib.sha256(content).hexdigest(), "bytes": len(content)}
                     self.cached_source_bytes += len(content)
+                if reason == "byte_budget_exceeded":
+                    self.budget_shortfall["source"] += info.st_size
             except (OSError, ValueError):
                 self._text[key] = ""
                 self._text_metadata[key] = {"error": "unreadable"}
@@ -874,6 +974,8 @@ class RepoContext:
             if reason:
                 self._text[key] = ""
                 self._text_metadata[key] = {"error": reason}
+                if reason == "byte_budget_exceeded":
+                    self.budget_shortfall["data"] += info.st_size
             else:
                 if key not in self._text_metadata:  # a re-read of an uncached large file is not charged twice
                     self.data_bytes_read += len(content)
@@ -911,6 +1013,23 @@ class RepoContext:
     def manifest(self, name: str) -> str:
         return self.text(self.root / name)
 
+    def _name_candidates(self, name_pattern: str) -> list[Path]:
+        """Inventory files whose NAME can match the last component of a pattern, in walk order.
+
+        A pattern is tried against each distinct file name once, instead of against every path.
+        """
+        if name_pattern == "**":
+            return list(self._files)
+        while self._name_indexed < len(self._files):
+            path = self._files[self._name_indexed]
+            self._name_index.setdefault(path.name, []).append((self._name_indexed, path))
+            self._name_indexed += 1
+        rows = []
+        for name, paths in self._name_index.items():
+            if fnmatch.fnmatchcase(name, name_pattern):
+                rows += paths
+        return [path for _index, path in sorted(rows, key=lambda row: row[0])]
+
     def glob(self, pattern: str, limit: int = 2000) -> list[Path]:
         """Recursive file glob over the shared, policy-filtered inventory.
 
@@ -920,11 +1039,9 @@ class RepoContext:
         if limit <= 0:
             return []
         out = []
-        for path in self._files:
+        for path in self._name_candidates(pattern.rsplit("/", 1)[-1]):
             relative = self._relative_files.get(path)
-            if relative is None:
-                relative = path.relative_to(self.root)
-            if not _glob_matches(relative, pattern):
+            if not _glob_matches(Path(relative) if relative is not None else path.relative_to(self.root), pattern):
                 continue
             if self._allowed(path, traversal=True) is None:
                 continue
@@ -948,7 +1065,7 @@ class RepoContext:
         if self._extension_manifests is not None:
             return list(self._extension_manifests)
         candidates = sorted((path for path in self._files if path.name == "manifest.json"),
-                            key=lambda path: (len(self._relative_files.get(path, path).parts), str(path)))
+                            key=lambda path: (self.rel(path).count("/"), str(path)))
         found = []
         for path in candidates:
             allowed = self._allowed(path, traversal=True)
@@ -995,11 +1112,35 @@ def read_artifact(path: Path, max_bytes: int = 16 * 1024 * 1024) -> str:
     return content.decode("utf-8")
 
 
+class WholeTree:
+    """A narrowed `RepoContext` with the narrowing removed: same reader, limits, records and policy.
+
+    `--only` narrows what is REPORTED. A check that says something is absent (no auth guard, no
+    signature check) must still read where it would be, or the narrowed run invents findings that a
+    full run does not have. Such checks iterate this view, then report on the selection.
+    """
+
+    def __init__(self, context: RepoContext):
+        self._context = context
+        self.code_files = list(context.all_code_files)
+
+    def __getattr__(self, name):
+        return getattr(self._context, name)
+
+    def iter_code(self):
+        for path in self.code_files:
+            yield path, self.rel(path), self.text(path)
+
+
 class Extractor:
     """Base class. Subclasses set `name`/`category` and implement extract()."""
 
     name: str = "extractor"
     category: str = "misc"
+    # True when a finding depends on what the REST of the repository holds: "no CSP anywhere", "this
+    # masker has no caller". Such an extractor reads the whole tree even with `--only`, and the ledger
+    # then keeps the findings of the selection (see scoping.narrow). From a slice it would invent them.
+    reads_whole_tree: bool = False
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:  # pragma: no cover
         """Return this extractor's slice of FACTS. `facts` holds prior extractors'

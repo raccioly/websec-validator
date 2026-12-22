@@ -13,6 +13,7 @@ import ast
 import re
 
 from .base import Extractor, RepoContext, is_client_file, is_script_file, is_test_file
+from .prefilter import prefiltered
 from .syntax import (without_comments, expression_end, call_expression, direct_call,
                      occurrence, python_shell_safe, server_file, split_arguments, direct_options, in_literal)
 from .profiles import service_for, java_fixed_argv
@@ -37,7 +38,7 @@ _REQ_SRC = (r"(?:req\.(?:query|params|body|headers|originalUrl)|request\.(?:quer
 # does. Bare `print()` is deliberately NOT a sink (the tool's own cli.py uses print()).
 _LOG_SINK = (r"(?:console\.(?:log|info|warn|error|debug)|(?:logger|log|winston|pino|logging|_log|LOG)\."
              r"(?:info|warn|warning|error|debug|log|trace|fatal|verbose|http|exception|critical))")
-_LOG_INJECTION = re.compile(
+_LOG_INJECTION = prefiltered(
     _LOG_SINK + r"\s*\(\s*(?:"
     r"`[^`,;)]*\$\{[^}]*" + _REQ_SRC +                       # `...${req.query.x}...`  (JS template)
     r"|f['\"][^'\",;)]*\{[^}]*" + _REQ_SRC +                 # f"...{request.args...}..."  (Python)
@@ -48,20 +49,20 @@ _LOG_INJECTION = re.compile(
 # class -> (probe it feeds, gating, compiled regex)
 #   gating: None | "sql" | "nosql"  (datastore-dependent classes)
 SINKS = {
-    "ssrf": ("ssrf-probes", None, re.compile(
+    "ssrf": ("ssrf-probes", None, prefiltered(
         r"(?:\bfetch|axios(?:\.\w+)?|got|node-fetch|superagent|needle|undici|requests\.\w+|httpx\.\w+|urllib\.request\.\w+)"
         r"\s*\(\s*[^)\n;]{0,160}?" + _REQ_SRC)),
-    "command-injection": ("ssrf-probes", None, re.compile(
+    "command-injection": ("ssrf-probes", None, prefiltered(
         r"(?:child_process\.exec|\bexecSync|\bexec|\bspawn|os\.system|os\.popen"
         r"|subprocess\.(?:run|call|check_output|Popen|getoutput|getstatusoutput))\s*\([^)]{0,4000}"
         + _U + r"|shell\s*=\s*True")),
-    "sql-injection": ("bola-write-verbs", "sql", re.compile(
+    "sql-injection": ("bola-write-verbs", "sql", prefiltered(
         r"(?:\.query|\.execute|\.raw|cursor\.execute|sequelize\.query|knex\.raw)\s*\([^)]{0,4000}(?:\$\{|\+|%\s*[\(%]|\.format\s*\(|f['\"])"
         r"|\.\$(?:query|execute)RawUnsafe\s*\((?!\s*(?:'[^']*'|\"[^\"]*\"|`[^`$]*`)\s*[,)])[^)]{0,4000}"
         r"|\bsql\.raw\s*\((?!\s*(?:'[^']*'|\"[^\"]*\"|`[^`$]*`)\s*\))[^)]{0,4000}")),
-    "nosql-injection": ("bola-write-verbs", "nosql", re.compile(
+    "nosql-injection": ("bola-write-verbs", "nosql", prefiltered(
         r"\.(?:find|findOne|update|updateOne|deleteOne|aggregate)\s*\(\s*(?:req\.|request\.)|\$where")),
-    "path-traversal": ("bola-write-verbs", None, re.compile(
+    "path-traversal": ("bola-write-verbs", None, prefiltered(
         # File APIs take the PATH as their first argument, so the user-input marker must be there:
         # `fs.writeFileSync(outPath, '﻿' + lines)` concatenates CONTENT, not a path. Path
         # builders (`path.join(dir, req.params.f)`) take user input in any argument, so they keep
@@ -75,24 +76,24 @@ SINKS = {
         r"|(?<![\w$.])open|\b(?:fs(?:\.promises)?|fsPromises|os|io|codecs|gzip|bz2|lzma|tarfile|zipfile|File)\.open"
         r")\s*\((?!\s*\{)[^,)]{0,4000}" + _U
         + r"|(?:os\.path\.join|path\.(?:join|resolve))\s*\([^)]{0,4000}" + _U)),
-    "ssti": ("ssrf-probes", None, re.compile(
+    "ssti": ("ssrf-probes", None, prefiltered(
         r"\b(?:render_template_string|renderString|nunjucks\.renderString|ejs\.render|pug\.compile|Handlebars\.compile|new\s+Template|Template)\s*\([^)]{0,4000}"
         + _U)),
-    "open-redirect": ("bola-write-verbs", None, re.compile(
+    "open-redirect": ("bola-write-verbs", None, prefiltered(
         r"(?:res\.redirect|HttpResponseRedirect|RedirectResponse|return\s+redirect)\s*\([^)]{0,4000}"
         + _U
         + r"|res\.setHeader\s*\(\s*['\"]Location['\"]\s*,[^)]{0,4000}" + _U)),
-    "insecure-deserialization": ("bola-write-verbs", None, re.compile(
+    "insecure-deserialization": ("bola-write-verbs", None, prefiltered(
         r"pickle\.loads?\s*\(|cPickle\.loads?\s*\(|yaml\.load\s*\((?![^)]{0,200}Loader)|yaml\.load\s*\([^)]{0,200}\bLoader\s*=\s*(?:yaml\.)?(?:Unsafe|Full)?Loader\b|node-serialize.*unserialize\s*\(|\bunserialize\s*\(")),
-    "xxe": ("ssrf-probes", None, re.compile(
+    "xxe": ("ssrf-probes", None, prefiltered(
         r"libxmljs\.parseXml\s*\(|lxml\.etree\.(?:parse|fromstring|XML)\s*\(|xml\.etree\.ElementTree\.(?:parse|fromstring)\s*\(|new\s+DOMParser")),
-    "prototype-pollution": ("mass-assignment", None, re.compile(
+    "prototype-pollution": ("mass-assignment", None, prefiltered(
         r"(?:_\.merge|_\.mergeWith|_\.defaultsDeep|Object\.assign)\s*\([^)]{0,4000}(?:req\.|request\.)|\.update\s*\([^)]{0,4000}request\.(?:json|get_json|form)")),
     # Mass-assignment via object SPREAD — `{...record, ...req.body}` (client overwrites ANY field) or
     # the shorthand `{...record, tier}` (a PRIVILEGED field pulled from a same-named var — the
     # tier-downgrade / role-escalation class). User-input marker is inline; the privileged-field list
     # gates the shorthand form so a benign `{...state, theme}` doesn't fire.
-    "mass-assignment": ("mass-assignment", None, re.compile(
+    "mass-assignment": ("mass-assignment", None, prefiltered(
         r"\{\s*\.\.\.[\w.$]+\s*,\s*\.\.\.(?:(?:req\w*|request|ctx|c)\.(?:body|json|payload|data|params|query)"
         r"|body|reqBody|requestBody|userInput|updates|patch)\b"
         r"|Object\.assign\s*\(\s*[\w.$]+\s*,\s*(?:req|request|ctx|c)\.(?:body|json|payload|data)\b"
@@ -100,23 +101,23 @@ SINKS = {
         # internal field (`{...row, scope}`) to flag on the bare-identifier form (FP on a real LLM-agent monorepo).
         r"|\{\s*\.\.\.[\w.$]+[^{}]{0,80}?,\s*(?:role|roles|tier|plan|isAdmin|is_admin|admin|permissions?"
         r"|balance|credits|isOwner|isSuperuser|superuser)\s*[,}]")),
-    "redos": ("ssrf-probes", None, re.compile(
+    "redos": ("ssrf-probes", None, prefiltered(
         r"new\s+RegExp\s*\([^)]{0,4000}(?:req\.|request\.|\+)|re\.(?:compile|match|search|fullmatch)\s*\([^,)]{0,4000}(?:request\.|f['\"])")),
-    "eval-injection": ("bola-write-verbs", None, re.compile(
+    "eval-injection": ("bola-write-verbs", None, prefiltered(
         r"\beval\s*\([^)]{0,4000}" + _U + r"|new\s+Function\s*\([^)]{0,4000}" + _U)),
     # Var-arg SSRF: an http client called with a BARE identifier first-arg (not a string literal) —
     # e.g. `axios.get(mediaUrl, {…})` a file away from `req.query.url` (REF-PENTEST #1, which the
     # same-line `ssrf` class above misses). Emits the `ssrf-outbound-http` key probes.py waits for.
     # MED-FP by design (axios.get(someVar) is common) → kept LOW-confidence; promote when reachable
     # from a controller that reads req.query.
-    "ssrf-outbound-http": ("ssrf-probes", None, re.compile(
+    "ssrf-outbound-http": ("ssrf-probes", None, prefiltered(
         r"(?:axios(?:\.(?:get|post|put|delete|patch|request|head))?|got|node-fetch|needle|superagent|undici"
         r"|https?\.request|requests\.(?:get|post|put|patch|request)|httpx\.(?:get|post|request|AsyncClient))"
         r"\s*\(\s*[A-Za-z_$][\w$.]*\s*[,)]")),
     # OUTPUT-side disclosure — a DOCUMENTED EXCEPTION to the user-input-marker rule (this is a
     # response sink, not an input sink). A 500 handler echoing err.stack/err.message, or a
     # NODE_ENV!=='production' branch that spreads the stack, leaks internals (REF-PENTEST #7).
-    "error-disclosure": ("error-disclosure-probe", None, re.compile(
+    "error-disclosure": ("error-disclosure-probe", None, prefiltered(
         r"res\.(?:json|send)\s*\([^;]{0,200}\b(?:err|error|e|ex|exc)\.(?:stack|message)\b"
         r"|res\.status\(\s*\d+\s*\)\.(?:json|send)\s*\([^;]{0,200}\b(?:err|error|e)\.(?:stack|message)\b"
         r"|NODE_ENV\s*[!=]==?\s*['\"]production['\"][^;{}]{0,160}\b(?:stack|message)\b")),
@@ -126,7 +127,7 @@ SINKS = {
     # mark_safe, Markup(), `{% autoescape false %}`, res.send of an interpolated HTML string). The
     # actual HTML value is inspected below: only a whole-expression known sanitizer suppresses
     # that occurrence. Other controls remain unverified metadata beside the lead.
-    "xss": ("xss-verify", None, re.compile(
+    "xss": ("xss-verify", None, prefiltered(
         r"\.(?:inner|outer)HTML\s*=\s*[^;=][^;]{0,140}?(?:\$\{|`|\+|req\.|request\.|props\.|params\b|state\.|location\.|searchParams|\.value\b)"
         r"|\.insertAdjacentHTML\s*\([^)]{0,4000}(?:\$\{|`|\+|req\.|props\.|params\b|state\.|location\.)"
         r"|document\.write(?:ln)?\s*\([^)]{0,4000}(?:\$\{|`|\+|req\.|location\.|params\b|search)"
@@ -142,9 +143,9 @@ SINKS = {
 }
 
 # Only a sanitizer applied to the whole value entering this sink establishes a control.
-_XSS_SANITIZER = re.compile(r"DOMPurify|sanitize|bleach|escapeHtml|escapeHTML|encodeHTML|htmlspecialchars|he\.encode")
+_XSS_SANITIZER = prefiltered(r"DOMPurify|sanitize|bleach|escapeHtml|escapeHTML|encodeHTML|htmlspecialchars|he\.encode")
 _HTML_CONTROLS = r"DOMPurify\.sanitize|sanitizeHtml|bleach\.clean|html\.escape|escapeHtml|escapeHTML|encodeHTML|htmlspecialchars|he\.encode|xss"
-_COMMAND_CALL = re.compile(r"(?:child_process\.exec|execSync|exec|spawn|os\.(?:system|popen)|subprocess\.(?:run|call|check_output|Popen|getoutput|getstatusoutput))\s*\(")
+_COMMAND_CALL = prefiltered(r"(?:child_process\.exec|execSync|exec|spawn|os\.(?:system|popen)|subprocess\.(?:run|call|check_output|Popen|getoutput|getstatusoutput))\s*\(")
 
 
 def _literal(expression: str) -> bool:
@@ -246,7 +247,7 @@ def _proxy_guard(text: str, start: int, expression: str) -> bool:
 # client on a variable URL re-validates only the FIRST hop unless it pins maxRedirects:0 or adds a
 # per-hop guard. Presence is unverified; _redirect_control checks the actual invocation.
 # (allow-list on the input URL is necessary but never sufficient — a 302 to 169.254.169.254 wins).
-REDIRECT_GUARD = re.compile(r"beforeRedirect|maxRedirects\s*:\s*0\b|allow_redirects\s*=\s*False"
+REDIRECT_GUARD = prefiltered(r"beforeRedirect|maxRedirects\s*:\s*0\b|allow_redirects\s*=\s*False"
                             r"|validateRedirect|isAllowed\w*Url|on[_-]?redirect|checkRedirect", re.I)
 
 # Reverse-proxy PREFIX-ESCAPE (confused deputy, CWE-22/CWE-441): a Next.js-style proxy builds the
@@ -257,20 +258,20 @@ REDIRECT_GUARD = re.compile(r"beforeRedirect|maxRedirects\s*:\s*0\b|allow_redire
 # The join often lands on its own line (`const path = endpoint.join('/')`) then the fetch
 # interpolates it — so detect FILE-LEVEL: catch-all segments joined with '/' AND an outbound call
 # whose template URL interpolates a path segment after a slash.
-PROXY_JOIN = re.compile(r"\.join\s*\(\s*['\"]/['\"]\s*\)")
-PROXY_FETCH = re.compile(r"(?:fetch|axios(?:\.\w+)?|got|ky|undici|request)\s*\(\s*`[^`]*/\$\{", re.I)
+PROXY_JOIN = prefiltered(r"\.join\s*\(\s*['\"]/['\"]\s*\)")
+PROXY_FETCH = prefiltered(r"(?:fetch|axios(?:\.\w+)?|got|ky|undici|request)\s*\(\s*`[^`]*/\$\{", re.I)
 # Host-header → redirect (open redirect / cache poisoning, CWE-601): a redirect Location/origin built
 # from the attacker-controllable Host / X-Forwarded-Host header with no host allow-list comparison.
-HOST_HEADER_READ = re.compile(
+HOST_HEADER_READ = prefiltered(
     r"(?:req|request|ctx)\.(?:headers?\s*[\[.]|get\s*\(\s*)['\"]?(?:x-forwarded-host|forwarded|host)\b"
     r"|headers\.get\s*\(\s*['\"](?:x-forwarded-host|host|forwarded)", re.I)
-REDIRECT_SINK = re.compile(
+REDIRECT_SINK = prefiltered(
     r"\.redirect\s*\(|NextResponse\.redirect|res\.setHeader\s*\(\s*['\"]Location|['\"]Location['\"]\s*[:,]|sendRedirect", re.I)
 # SSRF-hardening: an outbound client DELIBERATELY following redirects with no host allow-list /
 # private-range deny — a 30x to an internal/metadata host is then fetched server-side (CWE-918),
 # independent of whether the INITIAL url is user-tainted. Reaches worker/job scripts the route scan misses.
-FOLLOW_REDIR = re.compile(r"follow_redirects\s*=\s*True|allow_redirects\s*=\s*True|maxRedirects\s*:\s*[1-9]", re.I)
-OUTBOUND_CLIENT = re.compile(r"\b(?:requests\.\w+|httpx\.\w+|\bfetch\s*\(|axios|got\s*\(|node-fetch|urllib\.request)", re.I)
+FOLLOW_REDIR = prefiltered(r"follow_redirects\s*=\s*True|allow_redirects\s*=\s*True|maxRedirects\s*:\s*[1-9]", re.I)
+OUTBOUND_CLIENT = prefiltered(r"\b(?:requests\.\w+|httpx\.\w+|\bfetch\s*\(|axios|got\s*\(|node-fetch|urllib\.request)", re.I)
 # server-request sink classes — they assume the "user input" is an attacker over an HTTP request. On a
 # repo with NO HTTP listener (a CLI / library / data tool: 0 routes AND no web framework), the input is
 # an operator's argv/config, not an attacker, so they don't apply (real-repo FP: a real repo,
@@ -286,8 +287,8 @@ _SERVER_REQUEST_CLASSES = {"ssrf", "ssrf-outbound-http", "command-injection", "p
                            "mass-assignment"}
 # a Python module that is an operator CLI (has an __main__ entrypoint / argparse / click) and imports NO
 # web framework — its input is argv/stdin, not an HTTP request, so server-only sinks don't apply.
-_PY_CLI = re.compile(r"if\s+__name__\s*==\s*['\"]__main__['\"]|\bargparse\.|click\.command|\btyper\.|sys\.argv", re.I)
-_PY_WEB_FW = re.compile(r"\bfrom\s+flask|\bimport\s+flask|\bfrom\s+fastapi|\bimport\s+fastapi|\bfrom\s+django|"
+_PY_CLI = prefiltered(r"if\s+__name__\s*==\s*['\"]__main__['\"]|\bargparse\.|click\.command|\btyper\.|sys\.argv", re.I)
+_PY_WEB_FW = prefiltered(r"\bfrom\s+flask|\bimport\s+flask|\bfrom\s+fastapi|\bimport\s+fastapi|\bfrom\s+django|"
                         r"\bfrom\s+aiohttp|\bfrom\s+starlette|\bfrom\s+sanic|\bfrom\s+tornado|Flask\s*\(|FastAPI\s*\(", re.I)
 
 # Static catastrophic-backtracking regex LITERAL (#184, hardened) — `/([0-9]+)+#/`, `/(a*)*b/`. Unlike
@@ -301,11 +302,11 @@ _PY_WEB_FW = re.compile(r"\bfrom\s+flask|\bimport\s+flask|\bfrom\s+fastapi|\bimp
 #      itself unboundedly quantified. Escapes and character classes are skipped, so `\(a+\)+` and
 #      `([+*])+` are not nested quantifiers. Alternation-overlap ReDoS (`(a|aa)+`) is out of scope.
 _REGEX_LITERAL_SUFFIXES = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte", ".rb"}
-_REGEX_LITERAL = re.compile(
+_REGEX_LITERAL = prefiltered(
     r"(?:^|(?<=[=(,:!&|?{;\[>~])|(?<=\breturn))[ \t]*"
     r"(?P<literal>/(?![/*])(?P<body>(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n]){0,200}\]|[^/\\\n\[]){1,400})/[dgimsuyv]{0,8})",
     re.M)
-_UNBOUNDED_QUANTIFIER = re.compile(r"[+*]|\{\d+,\}")
+_UNBOUNDED_QUANTIFIER = prefiltered(r"[+*]|\{\d+,\}")
 
 
 _PUNCT_SEPARATORS = frozenset(".-_:,;/")
@@ -433,7 +434,8 @@ class SurfaceExtractor(Extractor):
 
         stack = (facts.get("stack") or {})
         frameworks = stack.get("frameworks") or []
-        has_routes = bool((facts.get("routes") or {}).get("endpoints"))
+        endpoints = getattr(ctx, "all_endpoints", None) or (facts.get("routes") or {}).get("endpoints") or []
+        has_routes = bool(endpoints)      # the repository's routes, also when the run is narrowed
         # No HTTP listener anywhere → the request-driven sink classes have no attacker in the loop.
         # Gated on `languages` being populated so it only fires on a REAL run (StackExtractor always
         # sets languages); a minimal fact dict without it isn't treated as "non-web".
@@ -473,7 +475,7 @@ class SurfaceExtractor(Extractor):
         _inv = stack.get("service_inventory", [])
         services_with_routes = (
             {service_for(_inv, r.get("code_path", "")).get("id")
-             for r in (facts.get("routes") or {}).get("endpoints", [])}
+             for r in endpoints}
             if _inv else set()
         )
         for _p, rel, raw in ctx.iter_code():

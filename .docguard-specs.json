@@ -241,7 +241,7 @@
           {
             "requirementId": "FR-001",
             "file": "src/websec_validator/extractors/base.py",
-            "line": 394
+            "line": 406
           },
           {
             "requirementId": "FR-004",
@@ -293,17 +293,17 @@
           {
             "requirementId": "FR-004",
             "file": "tests/test_lifecycle.py",
-            "line": 83
+            "line": 117
           },
           {
             "requirementId": "FR-004",
             "file": "tests/test_lifecycle.py",
-            "line": 269
+            "line": 303
           },
           {
             "requirementId": "FR-004",
             "file": "tests/test_lifecycle.py",
-            "line": 284
+            "line": 318
           },
           {
             "requirementId": "FR-005",
@@ -344,6 +344,183 @@
             "requirementId": "SC-001",
             "file": ".github/scripts/test_test_floor.py",
             "line": 145
+          }
+        ]
+      }
+    },
+    {
+      "specId": "websec.large-monorepo-scans",
+      "path": "specs/003-large-monorepo-scans/spec.md",
+      "reviewed": {
+        "lifecycle": {
+          "approval": "draft",
+          "delivery": "planned",
+          "context": "current",
+          "retirementReason": null,
+          "storage": "working_tree",
+          "persistenceModel": null
+        },
+        "relations": {
+          "extends": [],
+          "duplicates": [],
+          "conflictsWith": [],
+          "supersedes": [],
+          "supersededBy": []
+        },
+        "scope": {
+          "canonicalDocs": []
+        },
+        "reconciliation": {
+          "lastReviewedRevision": null,
+          "outcomes": []
+        }
+      },
+      "intent": {
+        "requirements": [
+          "websec.large-monorepo-scans#FR-001",
+          "websec.large-monorepo-scans#FR-002",
+          "websec.large-monorepo-scans#FR-003",
+          "websec.large-monorepo-scans#FR-004",
+          "websec.large-monorepo-scans#FR-005",
+          "websec.large-monorepo-scans#FR-006",
+          "websec.large-monorepo-scans#FR-007",
+          "websec.large-monorepo-scans#FR-008",
+          "websec.large-monorepo-scans#FR-009",
+          "websec.large-monorepo-scans#FR-010",
+          "websec.large-monorepo-scans#FR-011",
+          "websec.large-monorepo-scans#FR-012",
+          "websec.large-monorepo-scans#FR-013",
+          "websec.large-monorepo-scans#SC-001",
+          "websec.large-monorepo-scans#SC-002",
+          "websec.large-monorepo-scans#SC-003"
+        ]
+      },
+      "observed": {
+        "artifacts": [
+          {
+            "path": "specs/003-large-monorepo-scans/spec.md",
+            "digest": "sha256:c8f86c2c95e8896113908adb4c99f6dbecb3eeff2635d32c15f1da357ed93ab1"
+          },
+          {
+            "path": "specs/003-large-monorepo-scans/plan.md",
+            "digest": "sha256:93b18d474c8f431cf66d0532eed09b83ce21616235bb86367ee78e91e0eb221f"
+          },
+          {
+            "path": "specs/003-large-monorepo-scans/tasks.md",
+            "digest": "sha256:e43918fdcb4f75eb77a5e71e58f8f61eaa85be6bfc8bfc40d3810fd6af20e88b"
+          }
+        ],
+        "taskCompletion": {
+          "checked": 17,
+          "total": 17
+        },
+        "implementationEvidence": [
+          {
+            "requirementId": "FR-001",
+            "file": "src/websec_validator/scoping.py",
+            "line": 9
+          },
+          {
+            "requirementId": "FR-008",
+            "file": "src/websec_validator/extractors/jvm_build.py",
+            "line": 8
+          },
+          {
+            "requirementId": "FR-008",
+            "file": "src/websec_validator/extractors/jvm_conditions.py",
+            "line": 7
+          }
+        ],
+        "testEvidence": [
+          {
+            "requirementId": "FR-001",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 61
+          },
+          {
+            "requirementId": "FR-002",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 62
+          },
+          {
+            "requirementId": "FR-003",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 122
+          },
+          {
+            "requirementId": "FR-004",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 154
+          },
+          {
+            "requirementId": "FR-005",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 155
+          },
+          {
+            "requirementId": "FR-005",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 199
+          },
+          {
+            "requirementId": "FR-006",
+            "file": "tests/test_large_monorepo_performance.py",
+            "line": 23
+          },
+          {
+            "requirementId": "FR-007",
+            "file": "tests/test_large_monorepo_performance.py",
+            "line": 184
+          },
+          {
+            "requirementId": "FR-007",
+            "file": "tests/test_large_monorepo_performance.py",
+            "line": 219
+          },
+          {
+            "requirementId": "FR-008",
+            "file": "tests/test_large_monorepo_spring.py",
+            "line": 64
+          },
+          {
+            "requirementId": "FR-008",
+            "file": "tests/test_large_monorepo_spring.py",
+            "line": 134
+          },
+          {
+            "requirementId": "FR-009",
+            "file": "tests/test_large_monorepo_spring.py",
+            "line": 228
+          },
+          {
+            "requirementId": "FR-010",
+            "file": "tests/test_large_monorepo_spring.py",
+            "line": 311
+          },
+          {
+            "requirementId": "FR-011",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 235
+          },
+          {
+            "requirementId": "FR-012",
+            "file": "tests/test_large_monorepo_scope.py",
+            "line": 273
+          },
+          {
+            "requirementId": "FR-013",
+            "file": "tests/test_lifecycle.py",
+            "line": 41
+          },
+          {
+            "requirementId": "SC-003",
+            "file": "tests/test_large_monorepo_performance.py",
+            "line": 126
+          },
+          {
+            "requirementId": "SC-003",
+            "file": "tests/test_large_monorepo_performance.py",
+            "line": 220
           }
         ]
       }

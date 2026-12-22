@@ -2,7 +2,7 @@
 
 <!-- docguard:version 0.9.0 -->
 <!-- docguard:status approved -->
-<!-- docguard:last-reviewed 2026-12-15 -->
+<!-- docguard:last-reviewed 2026-12-22 -->
 <!-- docguard:owner @raccioly -->
 <!-- docguard:quality negation-load off — this tool is defined by what it deliberately omits (no LLM, no server, no running app, no runtime deps, no database); the negations describe real architectural properties, not phrasing defects. -->
 
@@ -37,11 +37,12 @@ scanner runs, a calibrated findings ledger, staged probes, and the briefing/repo
 | Component | Responsibility | Location | Tests |
 |-----------|---------------|----------|-------|
 | CLI entry point | Arg parsing for `run`, `doctor`, `dynamic`, `mcp`, `gate`, `attest`, `baseline`, `capabilities`, `feedback`, `demo`, `explain`, `intel`, `research`, `repair-verify`, `update-check`, `install`, `hooks`, `init`, `emit-context` and advanced `recon` / `proof` / `calibrate` | `src/websec_validator/cli.py` | `tests/test_recon.py`, `tests/test_hardening.py`, `tests/test_workbench_cli.py` |
-| Recon driver | Thin wrapper that runs the extractor registry over one repo walk | `src/websec_validator/recon.py` | `tests/test_recon.py` |
+| Recon driver | Thin wrapper that runs the extractor registry over one repo walk; Noir, a separate process, works beside the extractors | `src/websec_validator/recon.py` | `tests/test_recon.py` |
 | Extractors (22) | One focused question each → the merged `FACTS.json`; `extractors.REGISTRY` is the ordered authority (including policy consistency and offline dependencies) | `src/websec_validator/extractors/` | `tests/test_recon.py`, `tests/test_pentest_regressions.py`, `tests/test_entitlement_webext.py` |
 | Static scanners | Detect + (with `--scan`) shell out to the 11 `scanners.REGISTRY` entries (Trivy, Gitleaks (history and working tree), Semgrep/OpenGrep, Checkov, Bandit, gosec, Brakeman and OSV-Scanner; TruffleHog only with `--verify-secrets`; Prowler detected only, no invocation) and de-duplicate across tools | `src/websec_validator/scanners.py` | `tests/test_recon.py` |
 | Findings ledger | Correlate recon + static + dynamic into one ranked, standards-cited, calibrated record set | `src/websec_validator/findings.py` | `tests/test_pentest_regressions.py` |
-| Analysis scope | Narrow what is READ AND MATCHED to named files while inventorying the eligible tree and reporting exclusions | `src/websec_validator/extractors/base.py` | `tests/test_analysis_scope.py`, `tests/test_gate_policy_and_scope.py` |
+| Analysis scope | Narrow what is READ AND MATCHED to named files while inventorying the eligible tree and reporting exclusions. Guards, routes and absence checks still read the whole tree; the ledger keeps only findings of the selection and counts the rest | `src/websec_validator/extractors/base.py`, `scoping.py` | `tests/test_analysis_scope.py`, `tests/test_large_monorepo_scope.py`, `tests/test_gate_policy_and_scope.py` |
+| Search prefilter | Skip a pattern when the text cannot contain a match; the result is the same as the full search | `src/websec_validator/extractors/prefilter.py` | `tests/test_large_monorepo_performance.py` |
 | Agent-loop gate | Fast scoped pass/fail on the files just changed; applies `.websec-ignore` exactly as `run` does; gates requested-file and unattributed findings (confirmed outside-scope findings remain reported); requires completed source reads and execution; writes nothing, publishes nothing, never advances a baseline | `src/websec_validator/gate.py` | `tests/test_gate_command.py`, `tests/test_gate_policy_and_scope.py`, `tests/test_security_fix_boundaries.py` |
 | PostToolUse hook | Run the gate on each file an agent writes and block the loop on a finding or completed-but-incomplete analysis; unexpected internal crashes fail open, loudly | `src/websec_validator/agenthook.py` | `tests/test_agent_hook.py`, `tests/test_gate_policy_and_scope.py`, `tests/test_security_fix_boundaries.py` |
 | Dependency existence | Opt-in registry check for hallucinated/removed packages, with offline suppression applied before any request | `src/websec_validator/registry.py` | `tests/test_registry_existence.py` |
@@ -51,7 +52,7 @@ scanner runs, a calibrated findings ledger, staged probes, and the briefing/repo
 | Probe staging | Choose + stage the probe templates that match the extracted surface | `src/websec_validator/probes.py` | `tests/test_recon.py` |
 | Briefing / Report | Render `AGENT-BRIEFING.md` (marching orders) and `REPORT.md` (immutable run record) | `src/websec_validator/briefing.py`, `report.py` | `tests/test_recon.py` |
 | Machine formats | Render the ledger as **SARIF 2.1.0** (`results.sarif`, for GitHub Code Scanning) and a versioned JSON envelope; carries `schema_version` | `src/websec_validator/formats.py` | `tests/test_formats.py` |
-| Baseline / diff | Fingerprint V2 + V1 aliases; new/unchanged/changed/reopened/no-longer-observed lifecycle; gate new, changed, reopened findings; `websec baseline write` projects a ledger into a committable compact `websec.baseline.json` | `src/websec_validator/baseline.py` | `tests/test_formats.py` |
+| Baseline / diff | Fingerprint V2 + V1 aliases; new/unchanged/changed/reopened/no-longer-observed lifecycle; gate new, changed, reopened findings; `websec baseline write` projects a ledger into a committable compact `websec.baseline.json`, which accepts as many findings of one identity as it holds | `src/websec_validator/baseline.py` | `tests/test_formats.py`, `tests/test_lifecycle.py` |
 | MCP server | Typed stdio tools and authenticated loopback-only HTTP; approved root identities, framing/body limits, bounded workers and absolute receive deadline | `src/websec_validator/mcp_server.py` | `tests/test_formats.py` |
 | Named profiles | Twelve explicit check catalogs and manifest-based service boundaries; native analysis remains manual | `src/websec_validator/extractors/profiles.py` | `tests/test_profiles.py` |
 | Intelligence | Explicit public-feed refresh, validated snapshots and offline known-CVE reassessment | `src/websec_validator/intel.py` | `tests/test_intel.py` |

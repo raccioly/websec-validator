@@ -97,6 +97,7 @@ WAF_APPLAYER_MATCH = re.compile(
 class IacCiExtractor(Extractor):
     name = "iac_ci"
     category = "infra"
+    reads_whole_tree = True
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:
         findings = []

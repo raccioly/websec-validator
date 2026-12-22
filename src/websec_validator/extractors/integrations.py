@@ -13,13 +13,14 @@ from collections import Counter
 from pathlib import Path
 
 from .base import Extractor, RepoContext
+from .prefilter import prefiltered
 from .syntax import direct_call, expression_end, in_literal, js_functions, split_arguments, without_comments
 
-WEBHOOK_PATH = re.compile(r"webhook|/hook|/callback|/inbound", re.I)
+WEBHOOK_PATH = prefiltered(r"webhook|/hook|/callback|/inbound", re.I)
 # A STRONG webhook path (explicit /webhook(s) or a provider webhook route) is unambiguous — flag it on
 # no-sig even without deep body-read evidence. A WEAK path (/callback, /inbound, /hook alone) overlaps
 # with OAuth callbacks and misc handlers, so it additionally REQUIRES receiver evidence before flagging.
-WEBHOOK_STRONG = re.compile(
+WEBHOOK_STRONG = prefiltered(
     r"/webhooks?\b|/wh/|/hooks/|(?:stripe|github|gitlab|slack|shopify|twilio|sendgrid|paypal|square|"
     r"plaid|clerk|svix|mailgun|postmark|linear|calendly|lemonsqueezy|paddle)[-_/]?(?:hook|webhook|event)", re.I)
 # Signals that a handler ACTUALLY verifies an inbound signature. The bare word `signature` used to
@@ -28,7 +29,7 @@ WEBHOOK_STRONG = re.compile(
 # primitives, known signature HEADER names (reading one implies verification intent), webhook
 # libraries, and VERB-prefixed signature idioms (verify/check/validate/compute…Signature) — drop
 # the standalone word. Erring toward MORE flagging is the safe direction; the human verifies.
-SIG_VERIFY = re.compile(
+SIG_VERIFY = prefiltered(
     r"createHmac|\bhmac\b|timingSafeEqual|X-Hub-Signature|X-Signature|Stripe-Signature|"
     r"\bsvix\b|constant_time_compare|compare_digest|verifyWebhook|webhookSecret|"
     r"(?:verif|check|validate|assert|compute|expected|valid)\w*[_-]?[Ss]ignature", re.I)
@@ -37,23 +38,23 @@ SIG_VERIFY = re.compile(
 # signature header. Without this evidence a GET health-check, an OAuth authorization-code callback, or
 # webhook-SUBSCRIPTION management CRUD sitting at a webhook-ish path (WEBHOOK_PATH includes /callback)
 # is wrongly flagged unsigned — the dominant webhook-forgery FP across several real repos.
-WEBHOOK_RECEIVER = re.compile(
+WEBHOOK_RECEIVER = prefiltered(
     r"\brawBody\b|raw_body|req(?:uest)?\.body\b|await\s+req(?:uest)?\.(?:text|json|blob|buffer|arrayBuffer)\s*\("
     r"|bodyParser\.raw|express\.raw|request\.data\b|await\s+request\.body"
     r"|\bevent\.type\b|payload\.type|\.type\s*===|switch\s*\(\s*(?:event|payload|type|body)"
     r"|x-hub-signature|stripe-signature|x-signature|x-webhook-signature|x-slack-signature|x-line-signature|svix-id", re.I)
 # An OAuth authorization-code callback — authenticated by state/PKCE, has no HMAC to verify → not a webhook.
-OAUTH_CALLBACK = re.compile(
+OAUTH_CALLBACK = prefiltered(
     r"searchParams\.get\s*\(\s*['\"](?:code|state)['\"]|\?code=|grant_type|authorization_code"
     r"|exchange\w*[Cc]ode|/oauth/|openid|passport\.authenticate|getToken\s*\(", re.I)
 # Webhook-SUBSCRIPTION management CRUD (create/list/delete a subscription at a provider) — receives no
 # signed event; an unsigned finding is wrong (if it's unguarded that's a missing-auth, handled elsewhere).
-WEBHOOK_MGMT = re.compile(
+WEBHOOK_MGMT = prefiltered(
     r"createWebhook|deleteWebhook|listWebhooks|updateWebhook|registerWebhook|pingWebhook|testWebhook|triggerWebhook|sendWebhook"
     r"|webhooks?\.(?:create|list|delete|update|ping|test|trigger|send)|['\"][^'\"]*/webhook[- ]?(?:subscriptions?|endpoints?|configs?)"
     r"|/webhooks?/[^'\"]*/(?:ping|test|trigger|send|retry)\b", re.I)
 # a CALL to a signature-verification helper (its impl may live in another file) — verification intent.
-VERIFY_HELPER_CALL = re.compile(
+VERIFY_HELPER_CALL = prefiltered(
     r"\b(?:verify|validate|check|assert)\w*(?:Signature|Webhook|Hmac|Sig|Event)\s*\(|constructEvent\s*\(", re.I)
 
 # --- License / subscription / payment providers called via a RAW fetch (not an npm SDK), so the
@@ -69,7 +70,7 @@ VERIFY_PROVIDERS = {
 }
 # A handler that checks a paid entitlement — a license OR a subscription. Broad on purpose (any
 # provider, any naming); the findings below additionally require a truthy-grant tell.
-ENTITLEMENT_VERIFY = re.compile(
+ENTITLEMENT_VERIFY = prefiltered(
     r"licen[sc]es?/(?:verify|validate|activate)|/v\d+/validate|verify_?licen[sc]e|verify_?key"
     r"|activate_?licen[sc]e|licen[sc]e_?key|\bentitlement|subscriptions?/|/customers?/"
     r"|checkout/sessions|has_?active_?subscription|is_?subscribed|verify_?subscription", re.I)
@@ -78,7 +79,7 @@ ENTITLEMENT_VERIFY = re.compile(
 # which is not a provider verdict (#186, hardened). Only request-side objects are excluded: `data`,
 # `res`, `response`, `result`, `payload`, `body` (a parsed provider reply) and `meta` carry the
 # canonical Lemon Squeezy / Keygen / Gumroad verdict and must still fire.
-GRANT_ON_SUCCESS = re.compile(
+GRANT_ON_SUCCESS = prefiltered(
     r"(?<!\bform)(?<!\bschema)(?<!\binput)(?<!\breq)"
     r"(?<!\breq\.body)(?<!\brequest\.body)(?<!\breq\.query)(?<!\brequest\.query)"
     r"(?<!\breq\.params)(?<!\brequest\.params)(?<!\breq\.headers)(?<!\brequest\.headers)"
@@ -95,7 +96,7 @@ _REVOKE = (r"refunded|chargebacked|charged_back|disputed|revoked|revocation|susp
 # collides with a row's OWN expiry data column (a real false negative: it would mark an uncapped app
 # safe). Expiry only counts when subscription-scoped (`subscription_ended_at`) or a property/quoted
 # revocation value, so a plain `row.expires_at` select can't suppress the finding.
-REVOCATION_CHECK = re.compile(
+REVOCATION_CHECK = prefiltered(
     r"\.\s*(?:" + _REVOKE + r"|active|valid_?until|current_period_end)\b"
     r"|['\"](?:" + _REVOKE + r"|active|paused|trialing)['\"]"
     r"|\bsubscription_(?:cancell?ed|canceled|ended|failed|expires?)(?:_(?:at|on|date))?\b"
@@ -106,7 +107,7 @@ REVOCATION_CHECK = re.compile(
 # never a bare word, so a comment ("no seat cap") can't suppress it. `uses` is excluded from the
 # compound (it collides with `increment_uses_count`); server-side use-counting is caught only by the
 # explicit `increment_uses_count: true` (the `"false"` opt-OUT must not read as a cap).
-USAGE_CAP = re.compile(
+USAGE_CAP = prefiltered(
     r"(?:max|per|distinct|active|registered|allowed|remaining|current|total)[_-]?"
     r"(?:seats?|devices?|machines?|activations?|installs?|sessions?)"
     r"|(?:seats?|devices?|machines?|activations?|installs?|sessions?|usage)[_-]?"
@@ -119,7 +120,7 @@ USAGE_CAP = re.compile(
 # per-user WEB SaaS (Stripe subscription, session-authed) has no shared-credential-across-devices problem,
 # so the usage-cap finding must be gated to a real license/activation/device vocabulary (real-repo FP:
 # a real Workers app's Stripe subscription/checkout flagged no-per-license-usage-cap).
-LICENSED_APP = re.compile(
+LICENSED_APP = prefiltered(
     r"licen[sc]e|\bactivation|machine[_-]?id|device[_-]?id|\bseat|\bhwid\b|fingerprint"
     r"|keygen|gumroad|lemonsqueezy|per[_-]?device|per[_-]?seat|\bactivations?\b|device[_-]?limit", re.I)
 
@@ -136,38 +137,38 @@ SDKS = {"stripe": "Stripe", "twilio": "Twilio", "@sendgrid": "SendGrid", "messag
 # A real outbound SEND CALL — a method invocation that actually sends a message — kept comms-specific so
 # it does NOT collide with Express `res.send(` or an EventEmitter `.publish(`. (The earlier "references an
 # SDK" match produced many FPs on a real-world app: it fired on config/types/repositories/tests.)
-SEND_CALL = re.compile(
+SEND_CALL = prefiltered(
     r"\.sendMail\s*\(|\.sendEmail\s*\(|sgMail\.send\s*\(|transporter\.sendMail|resend\.emails\.send"
     r"|\.messages\.create\s*\(|client\.messages\.create|ses(?:v2|Client)?\.send(?:Email)?\s*\("
     r"|SendEmailCommand|SendRawEmailCommand|SendTemplatedEmailCommand|sns(?:Client)?\.publish\s*\(|PublishCommand"
     r"|\.sendSms\s*\(|\.send_sms\s*\(|mailgun[\s\S]{0,20}\.(?:messages|send)\s*\(|postmark[\s\S]{0,30}\.send", re.I)
 # The file must look like a server REQUEST HANDLER / serverless function (where "no auth" is meaningful),
 # not a library, model, repository, test, or client page.
-HANDLER_CTX = re.compile(
+HANDLER_CTX = prefiltered(
     r"export default async (?:function\s+\w+\s*)?\(?\s*(?:req|request|event|ctx)\b|export (?:async )?function handler"
     r"|export const (?:POST|GET|PUT|DELETE|PATCH)\b|app\.(?:get|post|put|delete|patch)\s*\("
     r"|router\.(?:get|post|put|delete|patch|use)\s*\(|exports\.handler|def (?:handler|lambda_handler)\b"
     r"|@app\.(?:route|post|get)|@router\.|Deno\.serve|addEventListener\(\s*['\"]fetch", re.I)
-HANDLER_DIR = re.compile(r"(?:^|/)(?:api|functions|handlers|routes|controllers)/|pages/api/|app/api/", re.I)
-SKIP_ACTION_FILE = re.compile(
+HANDLER_DIR = prefiltered(r"(?:^|/)(?:api|functions|handlers|routes|controllers)/|pages/api/|app/api/", re.I)
+SKIP_ACTION_FILE = prefiltered(
     r"\.(?:spec|test|stories|d)\.[tj]sx?$|/(?:e2e|__tests__|__mocks__|tests?|scripts?|capacity-test|k6|mocks?|fixtures?)/"
     r"|\.config\.[tj]s|(?:^|/)(?:config|types?|constants?)\.[tj]sx?$", re.I)
-AUTH_GUARD = re.compile(r"requireAuth|getServerSession|getSession|isAuthenticated|@login_required|login_required"
+AUTH_GUARD = prefiltered(r"requireAuth|getServerSession|getSession|isAuthenticated|@login_required|login_required"
                         r"|verifyToken|requireUser|ensureAuth|withAuth|req\.user|ctx\.user|request\.user"
                         r"|authMiddleware|passport\.|@authenticated|Depends\([^)]*[Aa]uth", re.I)
-RATE_LIMIT = re.compile(r"rate[\s_-]?limit|rateLimit|express-rate-limit|\bthrottle|\bbottleneck\b|slowDown"
+RATE_LIMIT = prefiltered(r"rate[\s_-]?limit|rateLimit|express-rate-limit|\bthrottle|\bbottleneck\b|slowDown"
                         r"|\blimiter\b|RateLimiter|flask[_-]?limiter|slowapi|@ratelimit", re.I)
-RATE_PER_PRINCIPAL = re.compile(r"keyGenerator[\s\S]{0,70}?(?:user|sub|principal|account|apiKey)"
+RATE_PER_PRINCIPAL = prefiltered(r"keyGenerator[\s\S]{0,70}?(?:user|sub|principal|account|apiKey)"
                                 r"|per[\s_-]?user|by[\s_-]?user|user\.id|userId|req\.user", re.I)
 # --- #6 Redundant / non-centralized secret fetch: the SAME secret-manager key pulled more than once
 # in one path widens the exposure window and signals bespoke loading. AWS/GCP/Azure/Vault.
-SECRET_FETCH = re.compile(
+SECRET_FETCH = prefiltered(
     r"(?:getSecretValue|getSecret|accessSecretVersion|GetSecretValueCommand|getParameter|GetParameterCommand"
     r"|read_secret|kv\.get|getSecretString)\s*\(\s*\{?[^)]*?['\"]([^'\"]+)['\"]", re.I)
 # A key spelled as an explicit RELATIVE/HOME/file-URL path is a local file read, not a secret-manager
 # key (#186, hardened). File EXTENSIONS alone are not evidence: AWS Secrets Manager / SSM and Vault
 # names legally contain `.json`/`.pem` (`prod/firebase-adminsdk.json`), so those stay counted.
-_LOCAL_FILE_KEY = re.compile(r"^(?:\.{1,2}[/\\]|~[/\\]|file:)")
+_LOCAL_FILE_KEY = prefiltered(r"^(?:\.{1,2}[/\\]|~[/\\]|file:)")
 
 
 def _webhook_scope(source: str, endpoint: dict) -> dict | None:
@@ -248,12 +249,12 @@ def _webhook_verified(scope: dict, source: str) -> bool:
 # `doFinal`, commons-codec `HmacUtils`, Guava `Hashing.hmacSha256`) plus a comparison, reached from
 # the handler with the signature header, and a rejecting branch. One hop into an injected
 # verifier/service class is followed; anything further stays a lead.
-_JVM_HMAC = re.compile(r"Mac\s*\.\s*getInstance\s*\(\s*\"Hmac(?:SHA(?:1|224|256|384|512)|MD5)\"|\bHmacUtils\b"
+_JVM_HMAC = prefiltered(r"Mac\s*\.\s*getInstance\s*\(\s*\"Hmac(?:SHA(?:1|224|256|384|512)|MD5)\"|\bHmacUtils\b"
                        r"|Hashing\s*\.\s*hmacSha(?:1|256|512)\s*\(|\bHmacAlgorithms\.")
-_JVM_COMPARE = re.compile(r"MessageDigest\s*\.\s*isEqual\s*\(|\bconstantTimeEquals\s*\(|Arrays\s*\.\s*equals\s*\(|\.equals\s*\(")
-_JVM_REJECT = re.compile(r"\b(?:status\s*\(\s*(?:40[013])|HttpStatus\s*\.\s*(?:UNAUTHORIZED|FORBIDDEN|BAD_REQUEST)"
+_JVM_COMPARE = prefiltered(r"MessageDigest\s*\.\s*isEqual\s*\(|\bconstantTimeEquals\s*\(|Arrays\s*\.\s*equals\s*\(|\.equals\s*\(")
+_JVM_REJECT = prefiltered(r"\b(?:status\s*\(\s*(?:40[013])|HttpStatus\s*\.\s*(?:UNAUTHORIZED|FORBIDDEN|BAD_REQUEST)"
                          r"|throw\s+new\s+\w+|ResponseEntity\s*\.\s*(?:badRequest|status)\s*\(|sendError\s*\(\s*40[013])")
-_SIGNATURE_HEADER = re.compile(r"@RequestHeader\s*\(\s*(?:(?:value|name)\s*=\s*)?\"([^\"]*(?:signature|sig|hmac|token)[^\"]*)\"[^)]*\)"
+_SIGNATURE_HEADER = prefiltered(r"@RequestHeader\s*\(\s*(?:(?:value|name)\s*=\s*)?\"([^\"]*(?:signature|sig|hmac|token)[^\"]*)\"[^)]*\)"
                                r"\s*(?:final\s+)?[\w<>\[\]]+\s+(\w+)", re.I)
 
 
@@ -299,6 +300,7 @@ def _jvm_webhook_verified(ctx, rel: str, source: str, endpoint: dict) -> str | N
 class IntegrationsExtractor(Extractor):
     name = "integrations"
     category = "surface"
+    reads_whole_tree = True
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:
         endpoints = (facts.get("routes") or {}).get("endpoints", [])
@@ -334,6 +336,8 @@ class IntegrationsExtractor(Extractor):
                 if host in text:
                     providers.add(label)
                     hit_provider = True
+            if not ctx.in_scope(rel):
+                continue                      # evidence only: the findings below belong to selected files
 
             # --- License / subscription entitlement verification trust (provider-agnostic) ---
             if ((hit_provider or ENTITLEMENT_VERIFY.search(text)) and not SKIP_ACTION_FILE.search(rel)

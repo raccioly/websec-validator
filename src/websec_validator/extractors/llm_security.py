@@ -28,49 +28,50 @@ from __future__ import annotations
 import re
 
 from .base import Extractor, RepoContext, is_client_file, is_script_file, is_test_file
+from .prefilter import prefiltered
 from .syntax import (without_comments, call_expression, direct_options, expression_end,
                      direct_call, in_literal, js_functions, object_properties, server_file, split_arguments)
 
 # LLM SDK call sites (Vercel AI SDK, OpenAI, Anthropic, LangChain, litellm, Bedrock, Gemini).
-LLM_CALL = re.compile(
+LLM_CALL = prefiltered(
     r"\b(?:generateText|streamText|generateObject|streamObject)\s*\(|"
     r"\b(?:chat\.completions|completions|responses|messages)\.(?:create|stream)\s*\(|"
     r"\.(?:invoke|stream|generate|predict|complete)\s*\(\s*[^)]*\b(?:prompt|messages|input)\b|"
     r"\b(?:ChatOpenAI|ChatAnthropic|ChatBedrock|ChatGoogleGenerativeAI|createAnthropic|createOpenAI)\b|"
     r"\blitellm\.\w+\(|generateContent\s*\(", re.I)
 # a prompt being assembled (the sink whose inputs matter)
-PROMPT_SINK = re.compile(r"\b(?:prompt|system|systemPrompt|messages)\s*[:=]", re.I)
-TOKEN_CAP = re.compile(r"\bmax(?:_?(?:output_?)?tokens|_completion_tokens|OutputTokens|Tokens)\b", re.I)
-TIMEOUT = re.compile(r"\babortSignal\b|AbortSignal|\bsignal\s*:|\btimeout\b|maxRetries", re.I)
+PROMPT_SINK = prefiltered(r"\b(?:prompt|system|systemPrompt|messages)\s*[:=]", re.I)
+TOKEN_CAP = prefiltered(r"\bmax(?:_?(?:output_?)?tokens|_completion_tokens|OutputTokens|Tokens)\b", re.I)
+TIMEOUT = prefiltered(r"\babortSignal\b|AbortSignal|\bsignal\s*:|\btimeout\b|maxRetries", re.I)
 
 # model TEXT → executable structure (insecure output handling). Narrowed to MODEL-output names +
 # tool-call-from-text extraction so a generic `JSON.parse(result)` doesn't fire.
-OUTPUT_PARSE = re.compile(
+OUTPUT_PARSE = prefiltered(
     r"JSON\.parse\s*\(\s*[^)]*\b(?:completion|modelResponse|llmResponse|aiResponse|assistantMessage"
     r"|generatedText|model\w*\.text|response\.text|result\.text|message\.content|\.choices)\b"
     r"|\b(?:extract|parse)\w*Tool\w*Call\w*\s*\(|\"tool_calls\"|'tool_calls'|\"tool_use\"|'tool_use'", re.I)
 # explicit tool-call-from-prose extraction can live in its own module (no LLM call there)
-TOOLCALL_FROM_TEXT = re.compile(r"\b(?:extract|parse)\w*Tool\w*Call\w*\s*\(|\"tool_calls\"|\"tool_use\"|'tool_use'", re.I)
+TOOLCALL_FROM_TEXT = prefiltered(r"\b(?:extract|parse)\w*Tool\w*Call\w*\s*\(|\"tool_calls\"|\"tool_use\"|'tool_use'", re.I)
 # untrusted content variables (RAG / tool result / web / user document) feeding a prompt
-UNTRUSTED_VAR = re.compile(
+UNTRUSTED_VAR = prefiltered(
     r"\b(?:excerpt|excerptText|chunk\w*|ragText|ragContent|retrieved\w*|context(?:Text|Content|Chunks)?"
     r"|document\w*(?:Text|Content)?|webResult\w*|searchResult\w*|toolResult\w*|scraped\w*|emailBody"
     r"|messageText|sourceUrl|citation\w*|memory(?:Text|Content|Entries)?)\b", re.I)
-SANITIZER = re.compile(
+SANITIZER = prefiltered(
     r"sanitize\w*Prompt|sanitizePromptString|escapePrompt|fence\w*|stripInstruction|redactPrompt|"
     r"promptGuard|defang|neutraliz|injectionFilter", re.I)
-VERBATIM_URL = re.compile(r"verbatim|render[^.\n]{0,30}link|\[[^\]]+\]\(\$\{|USE[-_]LINK", re.I)
+VERBATIM_URL = prefiltered(r"verbatim|render[^.\n]{0,30}link|\[[^\]]+\]\(\$\{|USE[-_]LINK", re.I)
 
 # excessive agency — a state-changing/side-effecting tool definition or call
-ACTION_TOOL = re.compile(
+ACTION_TOOL = prefiltered(
     r"\b(?:send(?:Email|Message|Sms|Push|Teams|Slack)?|delete\w*|remove\w*|transfer\w*|pay\w*|charge\w*"
     r"|execute\w*|runCommand|exec\b|spawn\b|createUser|grant\w*|provision\w*|publish\w*|approve\w*)\s*\(", re.I)
-TOOL_DEF = re.compile(r"\btool\s*\(|\btools\s*[:=]\s*\{|\bzodFunction|\bDynamicTool\b|registerTool|defineTool|StructuredTool", re.I)
-HUMAN_GATE = re.compile(r"confirm\w*|requireApproval|humanInTheLoop|awaitConfirmation|pendingApproval|review\w*Required", re.I)
+TOOL_DEF = prefiltered(r"\btool\s*\(|\btools\s*[:=]\s*\{|\bzodFunction|\bDynamicTool\b|registerTool|defineTool|StructuredTool", re.I)
+HUMAN_GATE = prefiltered(r"confirm\w*|requireApproval|humanInTheLoop|awaitConfirmation|pendingApproval|review\w*Required", re.I)
 
 # guardrail / moderation that FAILS OPEN
-GUARD_FN = re.compile(r"\b(?:guard|scan(?:Input|Output)?|moderat\w*|checkContent|safetyCheck|nemo|llmGuard)\w*\s*[\(=]", re.I)
-FAIL_OPEN = re.compile(
+GUARD_FN = prefiltered(r"\b(?:guard|scan(?:Input|Output)?|moderat\w*|checkContent|safetyCheck|nemo|llmGuard)\w*\s*[\(=]", re.I)
+FAIL_OPEN = prefiltered(
     r"catch[^{]*\{[^}]*\breturn\b[^}]*(?:allowed\s*:\s*true|action\s*:\s*['\"](?:allow|error|continue)|true)"
     r"|fail[-_ ]?open|continuing[^.\n]{0,20}(?:fail|open)|return\s*\{\s*allowed\s*:\s*true", re.I)
 
@@ -156,7 +157,7 @@ _JS_KEYWORDS = frozenset({
     "break", "continue", "true", "false", "null", "undefined", "new", "await", "async",
     "function", "typeof", "void", "this", "try", "catch", "finally", "throw", "in", "of",
 })
-_IDENT_RE = re.compile(r"\b[A-Za-z_$]\w*\b")
+_IDENT_RE = prefiltered(r"\b[A-Za-z_$]\w*\b")
 
 
 def _untrusted_value(expression: str, prefix: str, depth: int = 0) -> bool:

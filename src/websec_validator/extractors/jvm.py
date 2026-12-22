@@ -12,6 +12,8 @@ from __future__ import annotations
 import posixpath
 import re
 
+from .syntax import reuse_derived
+
 JVM_SUFFIXES = {".java", ".kt", ".kts", ".groovy", ".scala"}
 
 # A path below a language source root: segments after it are PACKAGE names, not directory roles
@@ -29,33 +31,40 @@ def jvm_package_split(rel: str) -> tuple[str, str] | None:
     return rel[:match.end()], rel[match.end():]
 
 
+_QUOTE = re.compile("[\"']")
+_NOT_NEWLINE = re.compile(r"[^\n]")
+_LITERAL_BODY = {quote: re.compile(r"(?:[^\\\n" + quote + r"]++|\\.)*+", re.S) for quote in "\"'"}
+_BRACKET = re.compile(r"[()\[\]{}]")
+_CLOSES = {"(": ")", "[": "]", "{": "}"}
+
+
+@reuse_derived
 def mask_literals(text: str) -> str:
     """Replace the inside of every string, char literal and text block with spaces.
 
     Quotes stay, so `"..."` is still visibly a literal; newlines stay, so line numbers hold.
     Comments must already be removed (see `syntax.without_comments`).
     """
-    out = list(text)
-    i, n = 0, len(text)
-    while i < n:
+    out, done, i, n = [], 0, 0, len(text)
+    while True:
+        quote = _QUOTE.search(text, i)
+        if quote is None:
+            break
+        i = quote.start()
         if text.startswith('"""', i):
-            end = text.find('"""', i + 3)
+            start = i + 3
+            end = text.find('"""', start)
             end = n if end < 0 else end
-            for j in range(i + 3, end):
-                if out[j] != "\n":
-                    out[j] = " "
-            i = end + 3
+            out += (text[done:start], _NOT_NEWLINE.sub(" ", text[start:end]))
+            done, i = end, end + 3
             continue
-        ch = text[i]
-        if ch in "\"'":
-            j = i + 1
-            while j < n and text[j] != ch and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
-            for k in range(i + 1, min(j, n)):
-                out[k] = " "
-            i = j + 1
-            continue
-        i += 1
+        start = i + 1
+        end = _LITERAL_BODY[quote[0]].match(text, start).end()
+        if end < n and text[end] == "\\":
+            end = n  # a lone backslash ends the text
+        out += (text[done:start], " " * (end - start))
+        done, i = end, end + 1
+    out.append(text[done:])
     return "".join(out)
 
 
@@ -68,17 +77,13 @@ def string_literals(original_span: str) -> list[str]:
 
 def balanced_end(masked: str, opening: int) -> int:
     """Index just past the bracket that closes `masked[opening]` (literals already masked)."""
-    pairs = {"(": ")", "[": "]", "{": "}"}
     stack = []
-    for i in range(opening, len(masked)):
-        ch = masked[i]
-        if ch in pairs:
-            stack.append(pairs[ch])
-        elif ch in ")]}":
-            if not stack or stack.pop() != ch:
-                return i + 1
-            if not stack:
-                return i + 1
+    for bracket in _BRACKET.finditer(masked, opening):
+        closes = _CLOSES.get(bracket[0])
+        if closes:
+            stack.append(closes)
+        elif not stack or stack.pop() != bracket[0] or not stack:
+            return bracket.end()
     return len(masked)
 
 
@@ -127,6 +132,7 @@ def _block_before(masked: str, position: int) -> int:
     return start + 1
 
 
+@reuse_derived
 def handlers(text: str) -> list[dict]:
     """Spring MVC handler methods in one comment-free source text.
 
@@ -191,12 +197,20 @@ BUILD_FILES = ("pom.xml", "build.gradle", "build.gradle.kts")
 def build_module(ctx, rel: str) -> str:
     """Directory (repo-relative, "" for the root) of the nearest Maven/Gradle build file."""
     directory = posixpath.dirname(rel.replace("\\", "/"))
-    while True:
-        if any((ctx.root / directory / name).is_file() for name in BUILD_FILES):
-            return directory
-        if not directory:
-            return ""
+    try:
+        known = ctx.build_modules             # directory → module, shared by every caller in one run
+    except AttributeError:
+        known = {}
+    passed = []
+    while directory not in known:
+        passed.append(directory)
+        if not directory or any((ctx.root / directory / name).is_file() for name in BUILD_FILES):
+            known[directory] = directory
+            break
         directory = posixpath.dirname(directory)
+    module = known[directory]
+    known.update(dict.fromkeys(passed, module))
+    return module
 
 
 def _build_text(ctx, module: str) -> str:
@@ -352,7 +366,7 @@ def _request_params(masked: str, text: str, position: int) -> list[str]:
 
 
 # A value of these types cannot carry SQL syntax once concatenated (`" WHERE id = " + id` with `long id`).
-_INERT_TYPES = re.compile(r"(?:java\.lang\.|java\.util\.|java\.math\.|java\.time\.)?(?:byte|short|int|long|float|double|boolean"
+INERT_TYPES = re.compile(r"(?:java\.lang\.|java\.util\.|java\.math\.|java\.time\.)?(?:byte|short|int|long|float|double|boolean"
                           r"|Byte|Short|Integer|Long|Float|Double|Boolean|BigInteger|BigDecimal|UUID|LocalDate|LocalDateTime"
                           r"|Instant|OffsetDateTime|ZonedDateTime)")
 
@@ -388,7 +402,7 @@ def sql_sinks(text: str) -> list[dict]:
         if not sql_expressions:
             continue
         params = dict(_request_params(masked, text, call.start()))
-        inert = {name for name, kind in params.items() if _INERT_TYPES.fullmatch(kind)}
+        inert = {name for name, kind in params.items() if INERT_TYPES.fullmatch(kind)}
         dynamic = []
         for expression in sql_expressions:
             dynamic.extend(op for op in dynamic_operands(expression, constants) if op not in inert)

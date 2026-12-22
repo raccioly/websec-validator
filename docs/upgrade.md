@@ -174,6 +174,7 @@ esac
 | 0.27.0 | `websec baseline write` creates a compact, committable `websec.baseline.json`; `--baseline` accepts it or a full ledger. The GitHub Action gains `diff`, `sbom` and `sarif-import` inputs and a step summary. | [CHANGELOG](../CHANGELOG.md) |
 | 0.27.1 | Fixes only. Semgrep 1.186+ runs with `--config auto` again. | [CHANGELOG](../CHANGELOG.md) |
 | 0.28.0 | **Breaking:** `websec init --claimspec` (the claimspec `ignore` export) is removed and exits `2`. claimspec v1 no longer has an `ignore` kind for finding suppressions, so every exported file was invalid. Keep acknowledgements in `.websec-ignore`. `websec calibrate --claimspec` is unchanged. | [CHANGELOG](../CHANGELOG.md) |
+| 0.29.0 | A full scan reads up to 512 MiB of source (64 MiB before), so a repository that had an incomplete scan can show more findings. `--only` reports only the selected files, and `--only-changed` is new. Undecided Spring routes are one finding for each service. Write the baseline again after the update. | [CHANGELOG](../CHANGELOG.md) |
 
 > [!NOTE]
 > The "Interpret exit codes" section of [MIGRATING-0.14.0.md](MIGRATING-0.14.0.md) describes the

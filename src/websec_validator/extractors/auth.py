@@ -10,9 +10,10 @@ from __future__ import annotations
 import re
 
 from .base import Extractor, RepoContext, is_test_file, role_path
+from .prefilter import prefiltered
 from .syntax import direct_call, guarded_body, in_literal, js_functions, split_arguments, without_comments
 
-JWT_LIBS = re.compile(r"jsonwebtoken|\bjose\b|\bPyJWT\b|import\s+jwt\b|get_jwt_identity|"
+JWT_LIBS = prefiltered(r"jsonwebtoken|\bjose\b|\bPyJWT\b|import\s+jwt\b|get_jwt_identity|"
                       r"jwt\.(?:sign|verify|encode|decode)|jwtVerify|flask_jwt|@?jwt_required|token_required", re.I)
 # JWT_LIBS above is the legacy, permissive signal (it still feeds `signal_counts.jwt`, which stages the
 # JWT probes and escalates forgeable-secret findings — narrowing it would drop real JWT leads). It also
@@ -24,31 +25,31 @@ JWT_LIBS = re.compile(r"jsonwebtoken|\bjose\b|\bPyJWT\b|import\s+jwt\b|get_jwt_i
 # endpoint (JWT_CORROBORATION). Corroboration never creates a JWT reading on its own — an App Store
 # Connect script signing an outbound ES256 token is not the app's auth scheme — it can only confirm a
 # mention. A bare `Authorization: Bearer` header is never JWT evidence.
-JWT_CORE = re.compile(
+JWT_CORE = prefiltered(
     r"jsonwebtoken|\bPyJWT\b|\bimport\s+jwt\b|get_jwt_identity|flask_jwt|@?jwt_required"
     r"|jwt\.(?:sign|verify|encode|decode)|jwtVerify"
     # `jose` only as a module: an import/require source, a Python import, a namespace call, or the
     # Go/Java JOSE packages — never the bare word (a person's name in seed data matched it).
     r"""|(?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\()\s*['"]jose['"]|\b(?:from|import)\s+jose\b"""
     r"""|(?-i:\bjose)\.\w+\s*\(|go-jose|jose4j|nimbus-jose""", re.I)
-JWT_CORROBORATION = re.compile(
+JWT_CORROBORATION = prefiltered(
     r"""SignJWT|createRemoteJWKSet|jwks_?uri|jwksUri|\.well-known/jwks"""
     r"""|['"](?:express-jwt|@fastify/jwt|fastify-jwt|hono/jwt|jwt-decode|jwks-rsa|passport-jwt)['"]"""
     r"""|\balg\s*['"]?\s*[:=]\s*['"](?:HS|RS|ES|PS)(?:256|384|512)['"]"""
     r"""|\balgorithms\s*[:=]\s*\[\s*['"](?:HS|RS|ES|PS)(?:256|384|512)['"]""", re.I)
-PASSPORT = re.compile(r"\bpassport\b|passport-jwt|passport-local")
-SESSION = re.compile(r"express-session|cookie-session|iron-session|flask\.session|request\.session|getServerSession|getToken", re.I)
-APIKEY = re.compile(r"x-api-key|api[_-]?key|apikey", re.I)
+PASSPORT = prefiltered(r"\bpassport\b|passport-jwt|passport-local")
+SESSION = prefiltered(r"express-session|cookie-session|iron-session|flask\.session|request\.session|getServerSession|getToken", re.I)
+APIKEY = prefiltered(r"x-api-key|api[_-]?key|apikey", re.I)
 # HMAC-signed session cookies / payloads — the app authenticates by VERIFYING an HMAC (common in
 # Cloudflare Workers / edge via crypto.subtle.sign/verify), NOT a JWT. Without this the scheme
 # misreads as "api-key" and JWT-specific probes get staged for a no-JWT app (P2).
-HMAC_AUTH = re.compile(r"crypto\.subtle\.(?:sign|verify)|createHmac|\bhmac\.new\b|compare_digest"
+HMAC_AUTH = prefiltered(r"crypto\.subtle\.(?:sign|verify)|createHmac|\bhmac\.new\b|compare_digest"
                        r"|timingSafeEqual|HMAC-SHA", re.I)
-GUARDS = re.compile(r"requireAuth|requirePermission|requireRole|isAuthenticated|@login_required|@require|ensureAuth|withAuth|getServerSession|verifyToken|authMiddleware|@roles_required|can\(|ability\.", re.I)
+GUARDS = prefiltered(r"requireAuth|requirePermission|requireRole|isAuthenticated|@login_required|@require|ensureAuth|withAuth|getServerSession|verifyToken|authMiddleware|@roles_required|can\(|ability\.", re.I)
 # Cookie READ sites — the names the app pulls a token/session from. The forged-token probe
 # forges into these (not just Authorization: Bearer) so a cookie-ONLY session app isn't a
 # false negative. Covers cookies.get('X') / cookies['X'] / getCookie('X') / req.cookies.X.
-COOKIE_READ = re.compile(
+COOKIE_READ = prefiltered(
     r"""cookies\s*(?:\.get\(|\[)\s*['"]([A-Za-z0-9_.\-]{2,64})['"]"""      # cookies.get('X') / cookies['X']
     r"""|getCookie\(\s*['"]([A-Za-z0-9_.\-]{2,64})['"]"""                 # getCookie('X')
     r"""|\.cookies\.([A-Za-z_][A-Za-z0-9_]{1,63})\b(?!\s*\()""")          # req.cookies.X (not a .get()/.set() call)
@@ -56,7 +57,7 @@ _COOKIE_RESERVED = {"get", "set", "getall", "has", "delete", "clear", "tostring"
                     "foreach", "entries", "keys", "values", "size", "name", "value", "length"}
 # Any cookie usage at all (set/read/header) — qualifies an HMAC app as cookie-SESSION vs webhook-only,
 # even when the exact cookie name isn't captured by COOKIE_READ (e.g. a Worker parsing the Cookie header).
-COOKIE_PRESENT = re.compile(r"set-cookie|getCookie|setCookie|req\.cookies|\.cookies\b|c\.req\.cookie"
+COOKIE_PRESENT = prefiltered(r"set-cookie|getCookie|setCookie|req\.cookies|\.cookies\b|c\.req\.cookie"
                             r"|headers\.get\(\s*['\"]cookie|document\.cookie", re.I)
 
 # Insecure DEFAULT signing secret — a hard-coded fallback on a secret/key var (the forgeable-JWT
@@ -67,9 +68,9 @@ COOKIE_PRESENT = re.compile(r"set-cookie|getCookie|setCookie|req\.cookies|\.cook
 _SECRET_VAR = (r"(?:JWT[_-]?SECRET|TOKEN[_-]?SECRET|REFRESH[_-]?SECRET|SIGNING[_-]?KEY"
                r"|SESSION[_-]?SECRET|COOKIE[_-]?SECRET|AUTH[_-]?SECRET|APP[_-]?SECRET"
                r"|HMAC[_-]?KEY|PRIVATE[_-]?KEY|SECRET[_-]?KEY|SECRET)")
-SECRET_DEFAULT_JS = re.compile(
+SECRET_DEFAULT_JS = prefiltered(
     _SECRET_VAR + r"['\"\]\s]*\s*(?:\|\||\?\?)\s*[`'\"]([^`'\"]{3,80})[`'\"]", re.I)
-SECRET_DEFAULT_PY = re.compile(
+SECRET_DEFAULT_PY = prefiltered(
     r"(?:os\.environ\.get|os\.getenv|getenv)\(\s*['\"][^'\"]*" + _SECRET_VAR
     + r"[^'\"]*['\"]\s*,\s*['\"]([^'\"]{3,80})['\"]", re.I)
 # --- startup assertions that make a hard-coded fallback UNREACHABLE (field report #9) -----------
@@ -89,7 +90,7 @@ ENV_ASSERT_TEMPLATES = (
     r'''os\.environ\[\s*['"]{v}['"]\s*\]''',
 )
 # Which env var a fallback expression is about, recovered from the matched text.
-ENV_VAR_IN_FALLBACK = re.compile(
+ENV_VAR_IN_FALLBACK = prefiltered(
     r"""(?:process\.env(?:\.([A-Za-z0-9_]+)|\[['"]([A-Za-z0-9_]+)['"]\])"""
     r"""|(?:os\.environ\.get|os\.getenv|getenv)\(\s*['"]([A-Za-z0-9_]+)['"])""", re.I)
 
@@ -113,9 +114,9 @@ def _asserted_env_vars(texts: list, wanted: set) -> set:
 
 
 # placeholder markers that make a fallback unambiguously a non-production dev secret
-SECRET_DEVISH = re.compile(r"dev|do[_-]?not[_-]?use|change[_-]?(?:me|it|this)|placeholder|secret|test"
+SECRET_DEVISH = prefiltered(r"dev|do[_-]?not[_-]?use|change[_-]?(?:me|it|this)|placeholder|secret|test"
                            r"|local|example|sample|default|your[_-]|xxx|todo|fixme|123456|password", re.I)
-JWT_SIGN_VERIFY = re.compile(r"jwt\.(?:sign|verify)|jsonwebtoken|\bjose\b|jwtVerify|SignJWT|jwt\.encode", re.I)
+JWT_SIGN_VERIFY = prefiltered(r"jwt\.(?:sign|verify)|jsonwebtoken|\bjose\b|jwtVerify|SignJWT|jwt\.encode", re.I)
 
 # --- Broken-authentication BACKDOORS (the highest-severity real bugs — a total auth bypass — that the
 # route/guard model can't see because the endpoint IS "guarded", just guarded by something forgeable.
@@ -127,7 +128,7 @@ JWT_SIGN_VERIFY = re.compile(r"jwt\.(?:sign|verify)|jsonwebtoken|\bjose\b|jwtVer
 # principal, which no caller can send, so it is not a backdoor (see ANON_FALLBACK_PRINCIPAL below).
 _DEV_CRED = r"(?:token|authHeader|auth|bearer|apiKey|header|credential|jwt|authorization|cookie|key)\w*"
 _DEV_LIT = r"['\"]dev-(?:admin|user|token|superadmin|master)['\"]"
-DEV_TOKEN_BACKDOOR = re.compile(
+DEV_TOKEN_BACKDOOR = prefiltered(
     r"\b" + _DEV_CRED + r"\s*\.\s*startsWith\s*\(\s*['\"](?:dev-|dev_|debug|test-|local|bypass|admin-|master-)"
     r"|\b(?:token|authHeader|bearer|role|user|principal|apiKey)\w*\s*(?:===?\s*|\.\s*equals(?:IgnoreCase)?\s*\(\s*)"
     r"['\"](?:dev|dev-admin|debug|bypass|localdev|master|backdoor)['\"]"
@@ -137,23 +138,23 @@ DEV_TOKEN_BACKDOOR = re.compile(
 # A shared identity used when NO principal exists (`?? 'dev-user'`, `requireNonNullElse(..., "dev-user")`,
 # `principal != null ? ... : "dev-user"`). Not forgeable, but a request that reaches the handler without a
 # principal is attributed to a shared name instead of refused — LOW, and only when no backdoor matched.
-ANON_FALLBACK_PRINCIPAL = re.compile(
+ANON_FALLBACK_PRINCIPAL = prefiltered(
     r"(?:requireNonNullElse(?:Get)?\s*\([^;\n]{0,160}?,|\?\?|\|\||\borElse\s*\(|getOrDefault\s*\([^;\n]{0,80}?,|:)"
     r"\s*['\"]dev-(?:user|admin|superadmin|principal|owner|anonymous)['\"]", re.I)
-_PRINCIPAL_CONTEXT = re.compile(r"principal|getSubject|subject|jwt|authentication|currentUser|session\.user|req\.user"
+_PRINCIPAL_CONTEXT = prefiltered(r"principal|getSubject|subject|jwt|authentication|currentUser|session\.user|req\.user"
                                 r"|getName\s*\(|userId|owner", re.I)
 # a NODE_ENV/production guard in the same file downgrades it (still risky, but not an all-envs backdoor).
-_PROD_GUARD = re.compile(r"NODE_ENV\s*[!=]==?\s*['\"]production|isProd|isProduction|process\.env\.PROD\b|env\s*!==?\s*['\"]prod", re.I)
+_PROD_GUARD = prefiltered(r"NODE_ENV\s*[!=]==?\s*['\"]production|isProd|isProduction|process\.env\.PROD\b|env\s*!==?\s*['\"]prod", re.I)
 # (2) accept-any-credential: an authorize()/login with an explicit accept-any / MVP / mock intent, or a
 # password LENGTH check without a supported result guard in the login's own scope.
-AUTHORIZE_FN = re.compile(r"\bauthorize\s*\(|async\s+authorize|CredentialsProvider|export\s+(?:async\s+)?function\s+(?:login|authenticate|signIn)\b", re.I)
-ACCEPT_ANY_CRED = re.compile(
+AUTHORIZE_FN = prefiltered(r"\bauthorize\s*\(|async\s+authorize|CredentialsProvider|export\s+(?:async\s+)?function\s+(?:login|authenticate|signIn)\b", re.I)
+ACCEPT_ANY_CRED = prefiltered(
     r"accept\s+any|any\s+(?:valid[- ]?looking\s+)?(?:email|password|credential)|for\s+(?:now|mvp|demo|testing)[^.\n]{0,40}(?:auth|password|login|accept)"
     r"|mock\s+auth|skip\w*\s*(?:auth|password)|no\s+(?:real\s+)?password\s+check|TODO[^.\n]{0,30}(?:auth|password)", re.I)
-PW_LEN_ONLY = re.compile(r"password[\w.?]*\.length\s*(?:>=|>|===|==)\s*\d", re.I)
+PW_LEN_ONLY = prefiltered(r"password[\w.?]*\.length\s*(?:>=|>|===|==)\s*\d", re.I)
 # (3) fail-open verification: a signature/secret check that only runs INSIDE `if (env.X_SECRET)` — when
 # the secret is unset the whole verification is SKIPPED (webhook/auth accepted unverified).
-FAILOPEN_VERIFY = re.compile(
+FAILOPEN_VERIFY = prefiltered(
     r"if\s*\(\s*(?:process\.env\.|env\.|config\.|this\.\w*\.)?\w*(?:SECRET|SIGNING_KEY|WEBHOOK_KEY|HMAC)\w*\s*\)\s*\{[^{}]{0,240}?"
     r"(?:verif\w*[Ss]ignature|createHmac|constructEvent|checkSignature|validateSignature|compare_digest|timingSafeEqual|verifyStripe)", re.I)
 
@@ -209,6 +210,10 @@ def _password_guard(scope: dict, password: str, program: str) -> bool:
 
 
 def _length_only_logins(text: str, suffix: str) -> list[tuple[int, str]]:
+    if text.isascii():
+        low = text.lower()
+        if "password" not in low or "length" not in low:
+            return []                     # every hit is a `password….length` comparison
     source = without_comments(text, suffix)
     scopes = js_functions(source)
     hits = []
@@ -290,6 +295,7 @@ def _evidence(store: dict, signal: str, rel: str) -> None:
 class AuthExtractor(Extractor):
     name = "auth"
     category = "authn"
+    reads_whole_tree = True
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:
         frameworks = set((facts.get("stack") or {}).get("frameworks", []))
@@ -308,7 +314,9 @@ class AuthExtractor(Extractor):
         scheme_evidence: dict = {}          # signal -> first files that produced it (explains the scheme)
         broken_auth: list = []              # total auth-bypass backdoors (CRITICAL) — see the regexes above
         for _p, rel, text in ctx.iter_code():
-            if not is_test_file(rel) and not _looks_like_example(rel):
+            # A narrowed run reports these only for a selected file; the rest of the loop is evidence.
+            selected = ctx.in_scope(rel)
+            if selected and not is_test_file(rel) and not _looks_like_example(rel):
                 if DEV_TOKEN_BACKDOOR.search(text):
                     prod_gated = bool(_PROD_GUARD.search(text))
                     broken_auth.append({
@@ -385,19 +393,19 @@ class AuthExtractor(Extractor):
             if scheme_file and HMAC_AUTH.search(text):
                 hmac += 1
                 _evidence(scheme_evidence, "hmac", rel)
-            if GUARDS.search(text) and len(guard_files) < 25:
+            if len(guard_files) < 25 and GUARDS.search(text):
                 guard_files.append(rel)
             if len(cookie_names) < 20:
                 for m in COOKIE_READ.finditer(text):
                     name = m.group(1) or m.group(2) or m.group(3)
                     if name and name.lower() not in _COOKIE_RESERVED and name not in cookie_names:
                         cookie_names.append(name)
-            if JWT_SIGN_VERIFY.search(text):
+            if not jwt_sign_verify and JWT_SIGN_VERIFY.search(text):
                 jwt_sign_verify = True
             if scheme_file and (COOKIE_PRESENT.search(text) or COOKIE_READ.search(text)):
                 cookie_present = True
                 _evidence(scheme_evidence, "cookie", rel)
-            if not _looks_like_example(rel):
+            if selected and not _looks_like_example(rel):
                 # Keep a window of the SOURCE around each match, not just the match: SECRET_DEFAULT_JS
                 # starts at the variable NAME, so `process.env.` sits to its left and the env var
                 # cannot be recovered from the match alone (which silently disabled the

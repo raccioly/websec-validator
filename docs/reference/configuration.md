@@ -327,7 +327,7 @@ budget, so a monorepo's lockfiles cannot fill the source cache (since 0.24.0).
 
 | Limit | Default | Option | Environment variable |
 |---|---|---|---|
-| Source cache, whole run | 64 MiB | `--max-source-bytes` | `WEBSEC_MAX_SOURCE_BYTES` |
+| Source cache, whole run | 512 MiB (64 MiB before 0.29.0) | `--max-source-bytes` | `WEBSEC_MAX_SOURCE_BYTES` |
 | Lockfiles and `.sql` files, whole run | 512 MiB (32 MiB per file; files over 1 MiB are not cached) | `--max-data-bytes` | `WEBSEC_MAX_DATA_BYTES` |
 | `**/*.sql` files read by the schema checks | 5000 | `--max-sql-files` | `WEBSEC_MAX_SQL_FILES` |
 

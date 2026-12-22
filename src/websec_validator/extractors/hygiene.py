@@ -55,7 +55,7 @@ def run(ctx, facts: dict) -> dict:
             rel = ctx.rel(path)
             if (not fixtures and is_test_file(rel)) or (config_files and any(rel == r for r, _t in config_files)):
                 continue
-            if ctx.scope is not None and rel not in ctx.scope:
+            if not ctx.in_scope(rel):
                 continue   # a narrowed run reports only the files it was asked about
             text = ctx.text(path)
             if text and len(text) <= code.MAX_FILE_CHARS:
@@ -65,7 +65,7 @@ def run(ctx, facts: dict) -> dict:
     for pattern in ("**/*.yaml", "**/*.yml"):
         for path in ctx.glob(pattern, limit=3000):
             rel = ctx.rel(path)
-            if (not fixtures and is_test_file(rel)) or (ctx.scope is not None and rel not in ctx.scope):
+            if (not fixtures and is_test_file(rel)) or not ctx.in_scope(rel):
                 continue
             text = ctx.text(path)
             if text and len(text) <= code.MAX_FILE_CHARS and re.search(r"(?m)^kind:\s*\w+", text) and "apiVersion" in text:
@@ -85,7 +85,7 @@ def run(ctx, facts: dict) -> dict:
         errors.append(f"hygiene_code: {type(exc).__name__}: {exc}")
     try:
         leaks = web.analytics_url_leak(plain, lambda rel: _app_root(ctx, rel))
-        findings += [row for row in leaks if ctx.scope is None or row["file"] in ctx.scope]
+        findings += [row for row in leaks if ctx.in_scope(row["file"])]
     except Exception as exc:
         errors.append(f"analytics_url_leak: {type(exc).__name__}: {exc}")
     audit = {"configured": False, "note": "audit rule not configured: add an `audit` block to .websec.json "

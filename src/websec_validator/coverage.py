@@ -53,17 +53,59 @@ def _digest(inputs: dict) -> str:
     return "sha256:" + hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
 
+def budget_advice(ctx) -> list[dict]:
+    """The flag and value that let every file seen so far fit, for each exhausted read budget.
+
+    Ten percent of headroom, in steps of 64 MiB, because later extractors may read a little more.
+    """
+    rows = []
+    shortfall = getattr(ctx, "budget_shortfall", None) or {}
+    for kind, flag, used in (("source", "--max-source-bytes", ctx.cached_source_bytes),
+                             ("data", "--max-data-bytes", getattr(ctx, "data_bytes_read", 0))):
+        if shortfall.get(kind):
+            step = 64 * 1024 * 1024
+            needed = -(-(used + shortfall[kind]) * 11 // (10 * step)) * 64
+            rows.append({"flag": flag, "value": f"{needed}M", "unread_bytes": shortfall[kind]})
+    return rows
+
+
+def warnings(facts: dict) -> list[str]:
+    """What the operator must see before the results: input this run did not read, and the fix."""
+    files = (facts.get("coverage") or {}).get("files") or {}
+    rows = []
+    unread = files.get("byte_budget_exceeded") or []
+    if unread:
+        advice = " ".join(f"{row['flag']} {row['value']}" for row in files.get("budget_advice") or [])
+        rows.append(f"PARTIAL SCAN: {len(unread)} file(s) were not read because the read budget was exhausted. "
+                    "Findings in them are missing, and checks that need them are undecided."
+                    + (f" Run again with {advice}" if advice else ""))
+    oversized = files.get("oversized") or []
+    if oversized:
+        shown = ", ".join(oversized[:3]) + (f" (+{len(oversized) - 3} more)" if len(oversized) > 3 else "")
+        rows.append(f"PARTIAL SCAN: {len(oversized)} file(s) are over the size limit for one file and were not read: {shown}. "
+                    "If a file is generated or is not your source, use --exclude with its path")
+    if facts.get("files_truncated"):
+        rows.append(f"PARTIAL SCAN: the tree has more files than one scan reads (cap {facts.get('file_cap', '?')} "
+                    "code files). Use --exclude, or scan each part of the repository as its own target.")
+    return rows
+
+
 def from_context(ctx, outcomes: dict) -> dict:
     """Snapshot after extractors finish so lazy reads and failures are represented."""
     gaps = []
     for key, outcome in outcomes.items():
         if outcome["outcome"] != "completed":
-            gaps.append({"kind": "extractor", "detail": key, "execution": True})
+            cause = outcome.get("cause")
+            gaps.append({"kind": "extractor", "detail": f"{key}: {cause}" if cause else key, "execution": True})
     for key, rows in (("unreadable", ctx.unreadable), ("oversized", ctx.oversized),
                       ("byte_budget_exceeded", ctx.byte_budget_exceeded),
                       ("glob_limit", ctx.glob_truncated)):
         if rows:
-            gaps.append({"kind": key, "detail": f"{len(rows)} affected file(s) or queries", "execution": True})
+            detail = f"{len(rows)} affected file(s) or queries"
+            if key == "byte_budget_exceeded":
+                advice = " ".join(f"{row['flag']} {row['value']}" for row in budget_advice(ctx))
+                detail = f"{len(rows)} file(s) not read; run again with {advice}" if advice else detail
+            gaps.append({"kind": key, "detail": detail, "execution": True})
     if ctx.truncated:
         gaps.append({"kind": "file_limit", "detail": "file inventory or code selection capped", "execution": True})
     if ctx.unsupported_files:
@@ -122,6 +164,7 @@ def from_context(ctx, outcomes: dict) -> dict:
                   "types": dict(ctx.file_types), "unreadable": list(ctx.unreadable),
                   "oversized": list(ctx.oversized), "unsupported": list(ctx.unsupported_files),
                   "byte_budget_exceeded": list(ctx.byte_budget_exceeded),
+                  "budget_advice": budget_advice(ctx),
                   # #249: integration/low-code files read by a named profile, not by the code extractors.
                   "dialects": {name: len(paths) for name, paths in sorted((getattr(ctx, "dialect_files", {}) or {}).items())},
                   "source_bytes": ctx.cached_source_bytes, "data_bytes": getattr(ctx, "data_bytes_read", 0),
@@ -456,7 +499,10 @@ def render_md(facts: dict) -> str:
     # failed, so execution IS complete — but the operator hears "clean". Lead with the limit.
     scope = counts.get("analysis_scope") or {}
     scope_empty = bool(scope.get("requested")) and not scope.get("matched")
-    if counts.get("no_analyzable_source"):
+    nothing_selected = "analysis_scope" in counts and not scope.get("requested")
+    if nothing_selected:
+        status = "NOTHING SELECTED — no changed file to analyze"
+    elif counts.get("no_analyzable_source"):
         status = "NO ANALYZABLE SOURCE"
     elif scope_empty:
         # `--only` selected nothing: every extractor "completed" over zero files. Reading that as
@@ -486,7 +532,9 @@ def render_md(facts: dict) -> str:
     if cov.get("imports"):
         lines.append(f"> SARIF imports: {len(cov['imports'])}; producer analysis and import outcomes recorded separately from scanners. Source freshness unverified; repair completion unsupported.")
     if counts.get("byte_budget_exceeded"):
-        lines.append("> Source cache budget exhausted. Narrow the target or use explicit exclusions and review each "
+        advice = " ".join(f"{row['flag']} {row['value']}" for row in counts.get("budget_advice") or [])
+        lines.append("> Source cache budget exhausted. " + (f"Run again with `{advice}`. " if advice else "")
+                     + "Narrow the target or use explicit exclusions and review each "
                      "resulting scope, or raise the budget with --max-source-bytes (--max-data-bytes for lockfiles "
                      "and .sql files); unread inputs are not analyzed.")
     if counts.get("glob_truncated"):

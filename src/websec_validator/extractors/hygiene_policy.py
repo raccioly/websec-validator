@@ -16,7 +16,8 @@ import re
 
 from .hygiene_code import (BRACE, JVM, PYTHON, _FILTER_CLASS, _TENANT_VAR, _first_arg, _row, brace_functions,
                            python_functions)
-from .jvm import balanced_end, build_module, handlers, module_depends_on, module_text
+from .jvm import INERT_TYPES, balanced_end, build_module, handlers, module_depends_on, module_text
+from .prefilter import prefiltered
 from .spring_security import _route_sample, ant_regex
 
 
@@ -31,14 +32,14 @@ def functions(suffix: str, clean: str, masked: str) -> list[tuple[str, str, int,
 
 
 # --------------------------------------------------------------------------- #270
-_STRATEGY = re.compile(r"(?i)forward[-_.]?headers[-_.]?strategy\s*[:=]\s*['\"]?(native|framework)\b")
-_FORWARD_BEAN = re.compile(r"new\s+ForwardedHeader(?:Transformer|Filter)\s*\(\s*\)|ForwardedHeaderTransformer\s*\(")
-_REMOVE_ONLY = re.compile(r"setRemoveOnly\s*\(\s*true\s*\)|remove-only\s*:\s*true")
-_STRIP_FORWARDED = re.compile(r"(?i)RemoveRequestHeader\s*=\s*(?:X-Forwarded|Forwarded)|removeRequestHeader\s*\(\s*\"(?:X-Forwarded|Forwarded)|"
+_STRATEGY = prefiltered(r"(?i)forward[-_.]?headers[-_.]?strategy\s*[:=]\s*['\"]?(native|framework)\b")
+_FORWARD_BEAN = prefiltered(r"new\s+ForwardedHeader(?:Transformer|Filter)\s*\(\s*\)|ForwardedHeaderTransformer\s*\(")
+_REMOVE_ONLY = prefiltered(r"setRemoveOnly\s*\(\s*true\s*\)|remove-only\s*:\s*true")
+_STRIP_FORWARDED = prefiltered(r"(?i)RemoveRequestHeader\s*=\s*(?:X-Forwarded|Forwarded)|removeRequestHeader\s*\(\s*\"(?:X-Forwarded|Forwarded)|"
                               r"headers?\s*\.\s*(?:remove|delete)\s*\(\s*['\"](?:X-Forwarded|Forwarded)|"
                               r"headers?\s*\.\s*(?:remove|delete)\s*\(\s*HttpHeaders\.\w*FORWARDED")
-_GATEWAY_DEP = re.compile(r"spring-cloud-starter-gateway|spring-cloud-gateway|spring-boot-starter-webflux|spring-webflux")
-_PATH_DECISION = re.compile(r"\.\s*startsWith\s*\(|\.\s*matches\s*\(|\.\s*match\s*\(|AntPathMatcher|PathPattern|\.\s*equals\s*\(|"
+_GATEWAY_DEP = prefiltered(r"spring-cloud-starter-gateway|spring-cloud-gateway|spring-boot-starter-webflux|spring-webflux")
+_PATH_DECISION = prefiltered(r"\.\s*startsWith\s*\(|\.\s*matches\s*\(|\.\s*match\s*\(|AntPathMatcher|PathPattern|\.\s*equals\s*\(|"
                             r"\.\s*contains\s*\(|\bRegex\b|Pattern\s*\.\s*compile")
 
 
@@ -92,14 +93,14 @@ def forwarded_prefix(ctx, scoped, everything, config_files, k8s_present: bool) -
 
 
 # --------------------------------------------------------------------------- #271
-_AUTHZ_FILE = re.compile(r"(?i)\b403\b|FORBIDDEN|sendError|AccessDenied|Unauthorized|\b401\b|may\s*access|hasAccess|authoriz|"
+_AUTHZ_FILE = prefiltered(r"(?i)\b403\b|FORBIDDEN|sendError|AccessDenied|Unauthorized|\b401\b|may\s*access|hasAccess|authoriz|"
                          r"isAllowed|permission|scope")
-_PUBLIC_PATH = re.compile(r"(?i)^/?(?:error|health\w*|actuator|static|assets|css|js|img|images|favicon|webjars|swagger|"
+_PUBLIC_PATH = prefiltered(r"(?i)^/?(?:error|health\w*|actuator|static|assets|css|js|img|images|favicon|webjars|swagger|"
                           r"v3/api-docs|api-docs|public|login|logout|oauth\w*|auth|\.well-known|ping|status|metrics|docs|openapi|"
                           r"robots|sitemap|manifest|index|home)\b")
-_COLLECTION = re.compile(r"(?:List|Set|Arrays)\s*\.\s*(?:of|asList)\s*\(|new\s+String\s*\[\s*\]\s*\{|\bsetOf\s*\(|\blistOf\s*\(|"
+_COLLECTION = prefiltered(r"(?:List|Set|Arrays)\s*\.\s*(?:of|asList)\s*\(|new\s+String\s*\[\s*\]\s*\{|\bsetOf\s*\(|\blistOf\s*\(|"
                          r"\barrayOf\s*\(|\bexcludePathPatterns\s*\(|\bpermitAll\w*\s*\(")
-_PASS = re.compile(r"\breturn\s+true\b|\.\s*doFilter\s*\(|\bnext\s*\(\s*\)|chain\s*\.\s*filter\s*\(")
+_PASS = prefiltered(r"\breturn\s+true\b|\.\s*doFilter\s*\(|\bnext\s*\(\s*\)|chain\s*\.\s*filter\s*\(")
 
 
 def _wildcard_exemptions(clean: str, masked: str, suffix: str) -> list[str]:
@@ -127,7 +128,7 @@ def authorization_exemptions(ctx, scoped, everything, facts: dict) -> list[dict]
         if suffix in JVM:
             for handler in handlers(clean):
                 routes.append((rel, handler))
-    endpoints = (facts.get("routes") or {}).get("endpoints", []) or []
+    endpoints = getattr(ctx, "all_endpoints", None) or (facts.get("routes") or {}).get("endpoints", []) or []
     for rel, clean, masked, suffix in scoped:
         if suffix not in JVM and suffix not in BRACE:
             continue
@@ -174,11 +175,11 @@ def authorization_exemptions(ctx, scoped, everything, facts: dict) -> list[dict]
 
 # --------------------------------------------------------------------------- #272
 _TENANT_HEADER = r"X-(?:Tenant|Org|Organization|Client|Account|Workspace)[\w-]*"
-_HEADER_READ = re.compile(
+_HEADER_READ = prefiltered(
     r"(?i)(?:getHeader|getFirst|headers?\s*\.\s*get|header|get)\s*\(\s*['\"]" + _TENANT_HEADER + r"['\"]|"
     r"headers?\s*\[\s*['\"]" + _TENANT_HEADER + r"['\"]\s*\]|HTTP_X_(?:TENANT|ORG|CLIENT|ACCOUNT|WORKSPACE)\w*|"
     r"@RequestHeader\s*\(\s*(?:(?:name|value)\s*=\s*)?['\"]" + _TENANT_HEADER + r"['\"][^)]*\)")
-_CLAIM_READ = re.compile(
+_CLAIM_READ = prefiltered(
     r"(?i)(?:getClaim\w*|claims?\s*\.\s*get|token\s*\.\s*get|jwt\s*\.\s*get\w*|payload\s*\.\s*get|decoded\s*\.\s*get|"
     r"principal\s*\.\s*get\w*|getAttribute)\s*\(\s*['\"][\w:/.\-]*(?:tenant|org|client|account|workspace)[\w:/.\-]*['\"]|"
     r"(?:claims?|payload|decoded|token|jwt)\s*\[\s*['\"][\w:/.\-]*(?:tenant|org|client|account|workspace)[\w:/.\-]*['\"]\s*\]|"
@@ -225,20 +226,31 @@ def header_first_tenant(rel: str, clean: str, masked: str, suffix: str) -> list[
 
 
 # --------------------------------------------------------------------------- #273
-_AGENT_FILE = re.compile(r"(?i)\b(?:tool_?call|tool_?use|function_?call|mcp|langchain|spring[-_.]?ai|openai|anthropic|"
+_AGENT_FILE = prefiltered(r"(?i)\b(?:tool_?call|tool_?use|function_?call|mcp|langchain|spring[-_.]?ai|openai|anthropic|"
                          r"chat_?model|ToolCallback|FunctionCallback|ToolDefinition|StructuredTool|BaseTool|register_?tool|llm|"
                          r"model[- ]chosen|agent[-_ ]?(?:tool|loop|runtime))\b|@Tool\b|@mcp\.tool|@tool\b|tool_use")
-_SHELLISH = re.compile(r"(?i)shell|bash|terminal|run_?cmd|run_?command|exec_?command|execute_?command|\bexecute\b|\bsh\b|^run$|^exec$")
-_AGENT_PATH = re.compile(r"(?i)(?:^|[/_.-])(?:agents?|tools?|mcp)(?:[/_.-]|\b)|Tool\.\w+$")
-_NOT_A_TOOL_CALL = re.compile(r"(?i)exists|which|detect|probe|version|available|check|has_?command|find_?binary")
-_SHELL_SITE = re.compile(
+_SHELLISH = prefiltered(r"(?i)shell|bash|terminal|run_?cmd|run_?command|exec_?command|execute_?command|\bexecute\b|\bsh\b|^run$|^exec$")
+_AGENT_PATH = prefiltered(r"(?i)(?:^|[/_.-])(?:agents?|tools?|mcp)(?:[/_.-]|\b)|Tool\.\w+$")
+_NOT_A_TOOL_CALL = prefiltered(r"(?i)exists|which|detect|probe|version|available|check|has_?command|find_?binary")
+_SHELL_SITE = prefiltered(
     r"new\s+ProcessBuilder\s*\(|Runtime\s*\.\s*getRuntime\s*\(\s*\)\s*\.\s*exec\s*\(|"
     r"\bchild_process\s*\.\s*(?:exec|execSync|spawn|spawnSync)\s*\(|(?<![\w.])(?:exec|execSync)\s*\(|\bexeca\s*\.\s*command\s*\(|"
     r"\bsubprocess\s*\.\s*(?:run|Popen|call|check_output|check_call)\s*\(|\bos\s*\.\s*(?:system|popen)\s*\(")
-_ENV_CONTROL = re.compile(r"environment\s*\(\s*\)\s*\.\s*clear\s*\(|\.\s*environment\s*\(\s*\)\s*\.\s*(?:keySet|entrySet)|"
+_ENV_CONTROL = prefiltered(r"environment\s*\(\s*\)\s*\.\s*clear\s*\(|\.\s*environment\s*\(\s*\)\s*\.\s*(?:keySet|entrySet)|"
                           r"(?<![\w])env\s*[:=]\s*[\{\w(]|clearenv|env_clear|\benv\s*=\s*\{")
-_CRED_ENV = re.compile(r"AWS_SECRET_ACCESS_KEY|AWS_ACCESS_KEY_ID|DATABASE_URL|DB_PASSWORD|SPRING_DATASOURCE_PASSWORD|"
+_CRED_ENV = prefiltered(r"AWS_SECRET_ACCESS_KEY|AWS_ACCESS_KEY_ID|DATABASE_URL|DB_PASSWORD|SPRING_DATASOURCE_PASSWORD|"
                        r"AZURE_CLIENT_SECRET|GOOGLE_APPLICATION_CREDENTIALS|POSTGRES_PASSWORD|OPENAI_API_KEY|ANTHROPIC_API_KEY")
+
+
+_INERT_DECLARATIONS = (
+    re.compile(r"\b" + INERT_TYPES.pattern + r"\s+(\w+)\s*(?=[,)])"),                                  # Java, C#: `long pid`
+    re.compile(r"\b(\w+)\s*:\s*(?:number|boolean|int|float|bool|Int|Long|Short|Byte|Double|Float|Boolean|UUID)\s*(?=[,)=])"),
+)
+
+
+def _inert_parameters(signature: str) -> set[str]:
+    """Parameters whose declared type is a number, a boolean, a UUID or a date: no shell text fits in one."""
+    return {match[1] for pattern in _INERT_DECLARATIONS for match in pattern.finditer(signature)}
 
 
 def agent_shell_environment(rel: str, clean: str, masked: str, suffix: str, credentials_in_env: bool) -> list[dict]:
@@ -251,6 +263,8 @@ def agent_shell_environment(rel: str, clean: str, masked: str, suffix: str, cred
         body, mbody = clean[start:end], masked[start:end]
         params = set(re.findall(r"(\w+)\s*[,)=:]", sig + ")")) | set(re.findall(r"\b(\w+)\s*[,)]", sig))
         params -= {"String", "str", "string", "any", "Object", "throws", "Exception", "self"}
+        # `kill -9 -<pgid>` with `long pgid` cannot carry a command: a number is not a model's text.
+        params -= _inert_parameters(sig)
         if not params:
             continue
         for site in _SHELL_SITE.finditer(mbody):
@@ -295,13 +309,13 @@ def agent_shell_environment(rel: str, clean: str, masked: str, suffix: str, cred
 
 
 # --------------------------------------------------------------------------- #274
-_SECURITY_NAME = re.compile(r"(?i)sign|approv|validat|allow|hash|check|verify|digest|fingerprint|authori[sz]|attest")
-_REGEX_SCAN = re.compile(r"\.\s*matcher\s*\(\s*(\w+)\s*\)|\bre\s*\.\s*(?:findall|search|finditer|match|fullmatch|sub)\s*\([^,]+,\s*(\w+)|"
+_SECURITY_NAME = prefiltered(r"(?i)sign|approv|validat|allow|hash|check|verify|digest|fingerprint|authori[sz]|attest")
+_REGEX_SCAN = prefiltered(r"\.\s*matcher\s*\(\s*(\w+)\s*\)|\bre\s*\.\s*(?:findall|search|finditer|match|fullmatch|sub)\s*\([^,]+,\s*(\w+)|"
                          r"(\w+)\s*\.\s*(?:matches|match|matchAll|replaceAll)\s*\(|\.\s*test\s*\(\s*(\w+)\s*\)|"
                          r"(\w+)\s*\.\s*(?:findAll|containsMatchIn)\s*\(")
-_PARSE = re.compile(r"(?:readTree|readValue|json\s*\.\s*loads?|JSON\s*\.\s*parse|yaml\s*\.\s*(?:safe_)?load|fromJson|parseObject|"
+_PARSE = prefiltered(r"(?:readTree|readValue|json\s*\.\s*loads?|JSON\s*\.\s*parse|yaml\s*\.\s*(?:safe_)?load|fromJson|parseObject|"
                     r"JSONObject|Json\s*\.\s*parse|toml\s*\.\s*loads|xmltodict\s*\.\s*parse)\s*\(\s*(\w+)")
-_CRED_REF = re.compile(r"(?i)cred|secret|token|vault|\$\\\{|\\\$\\\{|\$\{|ref")
+_CRED_REF = prefiltered(r"(?i)cred|secret|token|vault|\$\\\{|\\\$\\\{|\$\{|ref")
 
 
 def canonicalization_mismatch(rel: str, clean: str, masked: str, suffix: str) -> list[dict]:
@@ -342,18 +356,18 @@ def canonicalization_mismatch(rel: str, clean: str, masked: str, suffix: str) ->
 
 
 # --------------------------------------------------------------------------- #275
-_DEACTIVATE_NAME = re.compile(r"(?i)deactivat|disabl|suspend|\bblock|\bban\b|lockout|\block\w*|offboard|removemember|remove_member|deprovision|revokeaccess")
-_LOCAL_FLAG = re.compile(r"setActive\s*\(\s*false\s*\)|setEnabled\s*\(\s*false\s*\)|setStatus\s*\([^)]*(?:INACTIVE|DISABLED|SUSPENDED|BLOCKED|LOCKED)|"
+_DEACTIVATE_NAME = prefiltered(r"(?i)deactivat|disabl|suspend|\bblock|\bban\b|lockout|\block\w*|offboard|removemember|remove_member|deprovision|revokeaccess")
+_LOCAL_FLAG = prefiltered(r"setActive\s*\(\s*false\s*\)|setEnabled\s*\(\s*false\s*\)|setStatus\s*\([^)]*(?:INACTIVE|DISABLED|SUSPENDED|BLOCKED|LOCKED)|"
                          r"\bactive\s*=\s*false|\benabled\s*=\s*false|\bis_active\s*=\s*False|\bstatus\s*=\s*['\"](?:INACTIVE|DISABLED|SUSPENDED|BLOCKED|inactive|disabled|suspended)['\"]|"
                          r"\.\s*(?:deleteById|delete)\s*\(|is_?active['\"]?\s*:\s*(?:false|False)|\.\s*update\s*\([^)]*(?:active|enabled)\s*[:=]\s*(?:false|False)")
-_IDP_EVIDENCE = re.compile(
+_IDP_EVIDENCE = prefiltered(
     r"(?i)keycloak|\.\s*realm\s*\(|\.\s*users\s*\(\s*\)|openid-connect/logout|deactivateUser|clearUserSessions|blockUser|"
     r"revoke\w*|adminDisableUser|adminUserGlobalSignOut|signOut|invalidateSession|logout\w*|identityProvider|\bidp\b|okta|auth0|"
     r"cognito|endSession|disableUser|globalSignOut|terminateSessions|revokeRefresh|removeSessions|admin_disable_user")
-_ACCOUNT_LIKE = re.compile(r"(?i)user|account|member|tenant|employee|person|customer|identity|principal|subscriber|seat|login")
-_FLAG_RECEIVER = re.compile(r"(\w+)\s*\.\s*(?:set(?:Active|Enabled|Status)|active\b|enabled\b|is_active\b)|"
+_ACCOUNT_LIKE = prefiltered(r"(?i)user|account|member|tenant|employee|person|customer|identity|principal|subscriber|seat|login")
+_FLAG_RECEIVER = prefiltered(r"(\w+)\s*\.\s*(?:set(?:Active|Enabled|Status)|active\b|enabled\b|is_active\b)|"
                             r"(\w+)\s*\.\s*(?:deleteById|delete|updateStatus|setStatus)\s*\(")
-_FLAG_READ = re.compile(r"\bisActive\s*\(\s*\)|\bisEnabled\s*\(\s*\)|\bgetActive\s*\(\s*\)|\.\s*active\b|\bis_active\b|"
+_FLAG_READ = prefiltered(r"\bisActive\s*\(\s*\)|\bisEnabled\s*\(\s*\)|\bgetActive\s*\(\s*\)|\.\s*active\b|\bis_active\b|"
                         r"\bisBlocked\s*\(|\bisDisabled\s*\(|\bgetEnabled\s*\(|\.\s*enabled\b|\bstatus\s*==\s*['\"]?ACTIVE")
 
 

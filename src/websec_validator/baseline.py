@@ -8,6 +8,7 @@ import os
 import stat
 import re
 import tempfile
+from collections import Counter, defaultdict
 from pathlib import Path
 
 SEV_RANK = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "UNKNOWN": 1, "INFO": 0}
@@ -72,6 +73,34 @@ def annotate(ledger: dict) -> dict:
     return ledger
 
 
+def _severity(finding: dict) -> str:
+    return str(finding.get("severity") or "UNKNOWN")
+
+
+def _known_occurrences(findings: list, baseline_fps) -> dict[int, str]:
+    """id(finding) -> its severity in the baseline, for findings that share one identity.
+
+    An identity has no line, so two findings in one file can share it. A baseline that holds two of
+    them accepts two. A third one is new, and one that is more severe than the accepted ones is changed.
+    """
+    current: dict[str, list] = {}
+    for finding in findings:
+        if finding["fingerprint"] in getattr(baseline_fps, "occurrences", {}):
+            current.setdefault(finding["fingerprint"], []).append(finding)
+    known = {}
+    for fp, rows in current.items():
+        free, others = Counter(baseline_fps.occurrences[fp]), []
+        for finding in rows:
+            if free[_severity(finding)] > 0:
+                free[_severity(finding)] -= 1
+                known[id(finding)] = _severity(finding)
+            else:
+                others.append(finding)
+        for finding, severity in zip(others, sorted(free.elements(), key=lambda value: -SEV_RANK.get(value, 0))):
+            known[id(finding)] = severity
+    return known
+
+
 class Baseline(set):
     """Set-compatible baseline retaining prior observations for lifecycle comparisons."""
     def __init__(self, rows=(), *, format: str = "ledger", tool_version: str | None = None,
@@ -81,6 +110,7 @@ class Baseline(set):
         self.errors = []
         self.aliases = {}
         self.ambiguous = set()
+        self.occurrences: dict[str, Counter] = {}     # identity -> severities, when findings share one identity
         self.format = format
         self.tool_version = tool_version
         self.ruleset_digest = ruleset_digest
@@ -93,6 +123,17 @@ class Baseline(set):
             row["baseline_source_version"] = row.get("fingerprint_version", 1)
             annotate({"findings": [row]})
             fp = row["fingerprint"]
+            first = self.records.get(fp)
+            if first and row["baseline_source_version"] == first["baseline_source_version"] == FINGERPRINT_VERSION \
+                    and row.get("status") == first.get("status"):
+                self.occurrences.setdefault(fp, Counter([_severity(first)]))[_severity(row)] += 1
+                continue
+            listed = row.get("occurrences")
+            if isinstance(listed, dict):
+                counts = Counter({str(name): number for name, number in listed.items()
+                                  if type(number) is int and 0 < number <= 100_000})
+                if sum(counts.values()) > 1:
+                    self.occurrences[fp] = counts
             if fp in self.records:
                 self.ambiguous.add(fp)
                 fp = legacy_fingerprint(row)
@@ -137,6 +178,9 @@ def compact_entry(finding: dict, *, status: str | None = None) -> dict:
         entry["status"] = "acknowledged"
     if finding.get("kev") is True:
         entry["kev"] = True
+    if finding.get("members"):
+        entry["members"] = [{key: row[key] for key in ("fingerprint", "severity") if row.get(key)}
+                            for row in finding["members"] if row.get("fingerprint")]
     return entry
 
 
@@ -147,6 +191,7 @@ def build_compact(ledger: dict, *, tool_version: str = "", ruleset_digest: str =
         raise ValueError("source ledger must be a JSON object with a 'findings' list")
     cov = ledger.get("coverage") if isinstance(ledger.get("coverage"), dict) else {}
     by_fp: dict[str, dict] = {}
+    counts: defaultdict = defaultdict(Counter)
     for row in ledger.get("acknowledged") or []:
         if isinstance(row, dict):
             entry = compact_entry(row, status="acknowledged")
@@ -154,7 +199,12 @@ def build_compact(ledger: dict, *, tool_version: str = "", ruleset_digest: str =
     for row in ledger.get("findings") or []:
         if isinstance(row, dict):
             entry = compact_entry(row)
+            counts[entry["fingerprint"]][entry["severity"]] += 1
             by_fp[entry["fingerprint"]] = entry
+    for fp, severities in counts.items():
+        if sum(severities.values()) > 1:
+            worst = max(severities, key=lambda value: (SEV_RANK.get(value, 0), value))
+            by_fp[fp].update(severity=worst, occurrences=dict(sorted(severities.items())))
     entries = sorted(
         by_fp.values(),
         key=lambda e: (
@@ -182,6 +232,10 @@ def write_compact(source_ledger: Path, out_path: Path, *, tool_version: str = ""
     if out_path.is_symlink():
         raise ValueError("baseline output path must not be a symlink")
     ledger = _read_bounded_json(source_ledger)
+    files = ((ledger.get("coverage") or {}).get("files") or {}) if isinstance(ledger, dict) else {}
+    if isinstance(files, dict) and files.get("analysis_scope"):
+        raise ValueError("this ledger comes from a narrowed run (--only or --only-changed), so it does not hold "
+                         "the findings of the other files; write the baseline from a full run")
     doc = build_compact(
         ledger,
         tool_version=tool_version,
@@ -264,7 +318,13 @@ def _compatible_legacy(previous: dict, current: dict) -> bool:
 
 def diff(ledger: dict, baseline_fps: set[str], *,
          current_ruleset_digest: str | None = None,
-         current_tool_version: str | None = None) -> dict:
+         current_tool_version: str | None = None,
+         scope: list | None = None) -> dict:
+    """Compare a ledger with a baseline. `scope` lists the paths of a narrowed run (`--only`).
+
+    A baseline finding outside that scope was not looked for, so it is `not-evaluated`; calling it
+    "no longer observed" would read as progress.
+    """
     annotate(ledger)
     records = getattr(baseline_fps, "records", {})
     alias_map = getattr(baseline_fps, "aliases", {})
@@ -278,11 +338,19 @@ def diff(ledger: dict, baseline_fps: set[str], *,
         if row.get("baseline_source_version", 1) < FINGERPRINT_VERSION:
             coarse_previous.setdefault(_coarse(row), []).append(fp)
     unresolved = []
+    group_of = {row.get("fingerprint"): (fp, row) for fp, record in records.items()
+                for row in record.get("members") or [] if row.get("fingerprint")}
+    occurrences = _known_occurrences(ledger.get("findings", []) or [], baseline_fps)
     for f in ledger.get("findings", []) or []:
         fp = f["fingerprint"]
         keys = [fp] + f.get("fingerprint_aliases", [])
+        member = None
         prior = fp if fp in baseline_fps and fp not in matched and fp not in getattr(baseline_fps, "ambiguous", set()) else None
         # V2 semantics take precedence. A coarse V1 alias must never override a changed sink ID.
+        if fp in getattr(baseline_fps, "occurrences", {}):
+            prior = fp if id(f) in occurrences else None
+            member = {"severity": occurrences.get(id(f))}
+            keys = keys[:1]
         if prior is None:
             prior = next((key for key in keys[1:] if key in baseline_fps and key not in matched
                           and key not in getattr(baseline_fps, "ambiguous", set())
@@ -302,6 +370,26 @@ def diff(ledger: dict, baseline_fps: set[str], *,
                 events.append({"fingerprint": fp, "event": "legacy-identity-migrated", "previous": prior})
             else:
                 unresolved.append({"fingerprint": fp, "reason": "ambiguous or incompatible legacy identity; retained as new", "candidates": candidates})
+        if prior is None and f.get("members"):
+            # Before 0.29 each of these routes was its own finding. Known routes make a known group.
+            known = [row.get("fingerprint") for row in f["members"] if row.get("fingerprint") in baseline_fps]
+            if known and len(known) == len(f["members"]):
+                prior = known[0]
+                matched.update(known)
+                events.append({"fingerprint": fp, "event": "routes-grouped", "previous": known[0], "routes": len(known)})
+        if prior is None and not f.get("members") and fp in group_of:
+            # The group is now too small to stay one finding: routes were fixed, or `--only` selected a few.
+            prior, member = group_of[fp]
+            events.append({"fingerprint": fp, "event": "route-ungrouped", "previous": prior})
+        if prior is not None and f.get("members"):
+            # The group keeps its identity when a route joins it, so the new route must be looked for.
+            known = {row.get("fingerprint") for row in (records.get(prior) or {}).get("members") or []} | set(baseline_fps)
+            added = [row for row in f["members"] if row.get("fingerprint") not in known]
+            if added and (records.get(prior) or {}).get("members"):
+                matched.add(prior)
+                events.append({"fingerprint": fp, "event": "routes-added", "previous": prior,
+                               "routes": [f"{row.get('method')} {row.get('path')}" for row in added][:20]})
+                prior = None
         if prior is None:
             f["baseline_state"] = "new"
             new.append(f)
@@ -310,6 +398,9 @@ def diff(ledger: dict, baseline_fps: set[str], *,
         f["baseline_state"] = "unchanged"
         unchanged.append(f)
         previous = records.get(prior)
+        if previous and member:
+            # Compare with this route or occurrence, not with the worst one of the same entry.
+            previous = {**previous, "severity": member.get("severity") or "LOW", "evidence": f.get("evidence")}
         if f.get("reopened_reason") or (previous and previous.get("status") == "acknowledged" and f.get("status") != "acknowledged"):
             f["baseline_state"] = "reopened"
             f.setdefault("reopened_reason", "previous acknowledgement is no longer active")
@@ -335,6 +426,12 @@ def diff(ledger: dict, baseline_fps: set[str], *,
             elif key in alias_map:
                 matched.add(alias_map[key])
     missing = sorted(set(baseline_fps) - matched)
+    not_evaluated = []
+    if scope is not None:
+        from .gate import scope_state
+        not_evaluated = [fp for fp in missing
+                         if not scope or scope_state(records.get(fp) or {}, scope, None) != "in-scope"]
+        missing = sorted(set(missing) - set(not_evaluated))
     base_digest = getattr(baseline_fps, "ruleset_digest", None)
     cur_digest = current_ruleset_digest or (
         (ledger.get("coverage") or {}).get("detector_revision")
@@ -380,6 +477,9 @@ def diff(ledger: dict, baseline_fps: set[str], *,
             "no_longer_observed": [{"fingerprint": fp, "state": "no-longer-observed",
                                      "previous": records.get(fp)} for fp in missing],
             "no_longer_observed_count": len(missing), "fixed_count": 0,
+            "not_evaluated": [{"fingerprint": fp, "state": "not-evaluated", "previous": records.get(fp)}
+                              for fp in not_evaluated],
+            "not_evaluated_count": len(not_evaluated),
             "fixed_count_deprecated": "absence never verifies a fix; use build-bound repair evidence"}
 
 

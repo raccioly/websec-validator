@@ -25,7 +25,7 @@ from pathlib import Path
 
 from . import (__version__, privacy, baseline, briefing, calibration, clusters, constitution, diffscope, dynamic,
                feedback, findings, coverage, formats, fpfilter, inventory, probes, proof, recon, report,
-               scanners)
+               scanners, scoping)
 
 # --- process exit contract (field report #1) --------------------------------------------------
 # A CI caller has to be able to tell "this repo has a vulnerability" from "my toolchain is broken",
@@ -378,6 +378,8 @@ def cmd_recon(args) -> int:
         print(f"cannot write recon output: {exc}", file=sys.stderr)
         return EXIT_USAGE
     print(f"✓ FACTS.json → {out / 'FACTS.json'}")
+    for warning in coverage.warnings(facts):
+        print(f"  ⚠ {warning}\n")
     _print_facts_summary(facts)
     return 0
 
@@ -491,6 +493,18 @@ def cmd_run(args) -> int:
         print("error: --verify-secrets requires --scan", file=sys.stderr)
         return EXIT_USAGE
     target = _resolve_target(args.target)
+    only_paths = getattr(args, "only", None)
+    if getattr(args, "only_changed", False):
+        if not getattr(args, "diff", None):
+            print("error: --only-changed needs --diff REF, which says what changed", file=sys.stderr)
+            return EXIT_USAGE
+        changed, problem = diffscope.changed_paths(target, args.diff)
+        if problem:
+            # Never fall back to a full scan or to an empty one: either would answer another question.
+            print(f"error: --only-changed cannot list the changes vs {args.diff}: {problem}. In CI, check out "
+                  "the full history (fetch-depth: 0) and fetch the base branch.", file=sys.stderr)
+            return EXIT_USAGE
+        only_paths = sorted({*(only_paths or []), *changed})
     try:
         out, ts = _new_run_dir(args.out)
         _safe = privacy.Scrubber(target, out)
@@ -508,7 +522,10 @@ def cmd_run(args) -> int:
     # 1. recon
     facts = recon.build_facts(target, __version__, args.exclude,
                               include_fixtures=getattr(args, "include_fixtures", False),
-                              only=getattr(args, "only", None))
+                              only=only_paths)
+    # First, before any result: what this run did not read, and the flag that fixes it.
+    for warning in coverage.warnings(facts):
+        log(f"  ⚠ {warning}\n")
     # OPT-IN registry existence check. Explicit consent, like --verify-secrets: this is the only
     # part of `run` that talks to a third party, and it discloses dependency NAMES.
     _network = getattr(args, "network", False) or getattr(args, "network_dry_run", False)
@@ -644,6 +661,13 @@ def cmd_run(args) -> int:
     suppressions = findings.load_suppressions(target)
     acks = findings.load_acknowledgements(target)
     ledger = findings.build_ledger(facts, unified, None, suppressions, acks)
+    outside = scoping.narrow(ledger, facts)
+    if outside:
+        coverage.add_gap(facts, "scope_narrowed",
+                         f"{outside['count']} finding(s) and {outside['routes']} route(s) outside the selected "
+                         "files are not reported; repository-wide checks need a full run", execution=False)
+        log(f"  scope: {len(scoping.selection(facts))} selected path(s) · {outside['count']} finding(s) and "
+            f"{outside['routes']} route(s) outside them not reported")
     ledger["coverage"] = facts["coverage"]
     ledger["target"] = facts["target"]
     ledger["build_id"] = ts
@@ -727,6 +751,7 @@ def cmd_run(args) -> int:
             base_fps,
             current_ruleset_digest=(facts.get("coverage") or {}).get("detector_revision"),
             current_tool_version=__version__,
+            scope=scoping.selection(facts),
         )
         ledger["baseline_diff"] = {
             "new_count": diff["new_count"],
@@ -734,13 +759,16 @@ def cmd_run(args) -> int:
             "changed_count": diff["changed_count"],
             "reopened_count": diff["reopened_count"],
             "no_longer_observed_count": diff.get("no_longer_observed_count", 0),
+            "not_evaluated_count": diff.get("not_evaluated_count", 0),
             "ruleset_changed": diff["ruleset_changed"],
             "ruleset_mismatch": diff["ruleset_mismatch"],
             "added_rule_findings_count": diff["added_rule_findings_count"],
             "added_rule_findings": diff["added_rule_findings"],
         }
         log(f"\n  baseline: {diff['new_count']} new · {diff['unchanged_count']} unchanged · "
-            f"{diff.get('no_longer_observed_count', 0)} no longer observed (vs {args.baseline})")
+            f"{diff.get('no_longer_observed_count', 0)} no longer observed"
+            + (f" · {diff['not_evaluated_count']} outside the selected files, not evaluated"
+               if diff.get("not_evaluated_count") else "") + f" (vs {args.baseline})")
         if diff.get("ruleset_changed"):
             mm = diff["ruleset_mismatch"] or {}
             log(f"  ⚠ baseline was written with another ruleset "
@@ -1856,9 +1884,6 @@ def _which(b):
 
 
 def _print_facts_summary(facts: dict, log=print) -> None:
-    if facts.get("files_truncated"):
-        log(f"  ⚠ PARTIAL SCAN — hit the {facts.get('file_cap', '?')}-file cap; recon may be incomplete. "
-            "Narrow with --exclude or scan a subdirectory.")
     st = facts.get("stack", {})
     rt = facts.get("routes", {})
     tg = rt.get("targeting", {})
@@ -1930,7 +1955,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--exclude", action="append", metavar="PATH",
                    help="exclude a path/glob from recon + scanners (repeatable; e.g. --exclude 'docs/**')")
     r.add_argument("--max-source-bytes", metavar="SIZE", dest="max_source_bytes",
-                   help="raise the run-wide source cache (default 64M; e.g. 256M). Also "
+                   help="run-wide limit on source text read (default 512M; e.g. 1G). Also "
                         "WEBSEC_MAX_SOURCE_BYTES. Active limits are in coverage.json files.read_policy")
     r.add_argument("--max-data-bytes", metavar="SIZE", dest="max_data_bytes",
                    help="run-wide budget for lockfiles and .sql files (default 512M); also WEBSEC_MAX_DATA_BYTES")
@@ -1985,7 +2010,12 @@ def build_parser() -> argparse.ArgumentParser:
                         "on a 320-file repo. The tree is still walked in full, so stack detection, "
                         "ignore policy and fixture classification are unchanged, and files are "
                         "analyzed IN PLACE. A requested path the walker never selected is reported as "
-                        "MISSED, not as a clean result.")
+                        "MISSED, not as a clean result. Only findings of the selected files are "
+                        "reported; guards and routes are still read from the whole tree.")
+    r.add_argument("--only-changed", action="store_true", dest="only_changed",
+                   help="narrow analysis to the files changed vs the --diff REF (the pull-request mode "
+                        "for a large repository). Exits 2 when the changes cannot be listed; no changed "
+                        "file means nothing is analyzed. Adds to --only when both are given")
     r.add_argument("--actor", metavar="WHO",
                    help="record who initiated this run (or $WEBSEC_ACTOR). SELF-ASSERTED: stored under "
                         "attribution.declared and labeled as not verified — a value the runner can set "

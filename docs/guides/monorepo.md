@@ -114,9 +114,11 @@ two paths unconverted. So a subdirectory `--diff` gate classed every finding as 
 
 ### Narrowing analysis with `--only`
 
-`--only` narrows what websec reads and matches. The walk still covers the full tree, so stack
-detection, ignore policy and fixture classification stay the same. It takes file or directory
-paths relative to the target:
+`--only` narrows what websec reports, and which files most detectors read. The walk still covers the
+full tree, so stack detection, ignore policy and fixture classification stay the same. Checks that
+need the rest of the repository still read it: route maps, authorization guards, and claims such as
+"no CSP" or "this masker has no caller" (since 0.29.0). It takes file or directory paths relative to
+the target:
 
 ```bash
 websec run . --only services/api/src/routes.js --only services/api/src/auth.js
@@ -128,6 +130,9 @@ does not select `services/api2/`. Suppose a requested path selected no analyzabl
 excluded, empty, or an unsupported language). Then websec lists it under `FACTS.json` →
 `analysis_scope.missed` and reports a `scope_missed` coverage gap. If no entry selected
 anything, the banner reads **REQUESTED SCOPE NOT ANALYZED**.
+
+A narrowed run reports only findings that belong to the selected files. It counts the other findings
+and routes in `findings-ledger.json` → `outside_scope` and in a `scope_narrowed` coverage gap.
 
 ### Excluding packages
 
@@ -141,6 +146,89 @@ websec run . --exclude 'packages/legacy-admin/**' --exclude 'tools/**'
 put the same directories in the root `.websec-ignore` instead (websec drops and counts the
 findings). `websec init` searches four directory levels deep. So it proposes nested harnesses such
 as `backend/capacity-test/` or `services/api/tests/` with their file counts.
+
+## CI for a large repository
+
+Use one job for each pull request and one job for each day. Both need the full history, so that Git
+can compare with the base branch.
+
+| Job | Command | What it answers |
+|---|---|---|
+| Pull request | `websec run . --diff "origin/$BASE_BRANCH" --only-changed --fail-on high --require-complete --out websec-out` | Do the changed files have a problem? |
+| Daily, default branch | `websec run . --baseline websec.baseline.json --fail-on high --require-complete --out websec-out` | Is there anything new in the whole repository? |
+
+Make the baseline from a full run, review it, and commit it:
+
+```bash
+websec run . --require-complete --out websec-out
+websec baseline write --from websec-out/latest/findings-ledger.json --out websec.baseline.json
+```
+
+When the baseline is in the repository, add `--baseline websec.baseline.json` to the pull request job
+too. Then only new, changed and reopened findings in the changed files fail the job. Without a baseline, an
+accepted finding in a changed file also fails it.
+
+### How the options work together
+
+| Options | Files analyzed | Findings reported | Time |
+|---|---|---|---|
+| `--diff REF` | all | all; findings in changed files have a tag, and only those count for `--fail-on` | full scan |
+| `--diff REF --only-changed` | changed files, plus the guards and routes of the repository | only those of the changed files | short |
+| `--only PATH` | selected paths, plus the guards and routes of the repository | only those of the selected paths | short |
+| `--baseline FILE` | all | all; only new, changed and reopened findings count for `--fail-on` | full scan |
+| `--baseline FILE` with `--only` or `--only-changed` | as above | as above. A baseline finding outside the selection is **not evaluated**. It is never "no longer observed" | short |
+
+- `--only-changed` needs `--diff`. If Git cannot list the changes, websec stops with exit `2`. It
+  does not start a full scan. If no file changed, websec analyzes nothing and says so.
+- `websec baseline write` refuses a ledger from a narrowed run, because the findings of the other
+  files are not in it.
+- Do not upload the SARIF of a narrowed run to Code Scanning under the category of the full run. Code
+  Scanning would close the alerts of the files that were not analyzed.
+
+### What the pull request job does not find
+
+- A change in a security configuration that leaves a route in an **unchanged** file open.
+- Findings about the whole repository, for example "no HSTS header".
+
+The daily job finds both. For a pull request that changes a shared security library, run the full scan.
+
+### If the scan is partial
+
+The output starts with `PARTIAL SCAN` when websec did not read all files. The message gives the exact
+option and value, for example `--max-source-bytes 704M`. Until you run it again, findings are missing,
+and routes whose guard was not read are undecided. The default limit is 512 MiB (64 MiB before 0.29.0).
+
+A file over 2 MB is not read, whatever the limit is. The message names it. With `--require-complete`,
+such a file fails each run, also a narrowed one. If the file is generated, exclude it: `--exclude report/graph.html`.
+
+If OWASP Noir is installed, it scans the whole tree in every run, also with `--only`. It is optional. Use
+Noir 1.1.0 or later for a large repository. The websec Docker image has Noir 1.0.0, which is much slower.
+
+### Measured times
+
+GitHub `ubuntu-latest` runner with 4 cores, repository from `scripts/generate-large-repo.py` (more than
+11,000 files, 90 MB of source), pull request of 30 files:
+
+| Scan | 0.28.0 | 0.29.0 | 0.29.0 with Noir 1.1.0 | 0.29.0 with Noir 1.0.0 |
+|---|---|---|---|---|
+| Pull request | 399 s, partial (`--diff`) | 35 s | 41 s | 166 s |
+| Full | 807 s | 180 s | 185 s | not measured on 4 cores |
+
+With 2 cores, the pull request scan takes 44 s, or 75 s with Noir 1.1.0. The scan used about 600 MB of memory.
+
+### Many services that share one security library
+
+websec follows Maven and Gradle dependencies between the modules of the repository, also through a
+parent POM or another library. A `SecurityFilterChain` in the shared library covers each service that
+has the library on its classpath. These rules apply:
+
+- The chain of the service comes before the chain of a library.
+- websec reads `@Profile` and `@ConditionalOnProperty` against `application.yml` or
+  `application.properties` of the service. An open chain for local development does not make the
+  production routes public.
+- A route that a chain opens with `permitAll()` is still reported.
+- When websec cannot decide, it reports one LOW-confidence finding for the service. The finding lists
+  the routes in `members`. A service with three undecided routes or fewer keeps one finding for each route.
 
 ## CI: one gate or one job per service
 

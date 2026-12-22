@@ -11,8 +11,9 @@ from __future__ import annotations
 import re
 
 from .base import Extractor, RepoContext
+from .prefilter import prefiltered
 
-SCHEMA_CODE = re.compile(
+SCHEMA_CODE = prefiltered(
     r"makeExecutableSchema|buildSchema|new ApolloServer|createYoga|type-graphql|"
     r"@Resolver|@ObjectType|gql`|type\s+Query\b|type\s+Mutation\b|strawberry\.|"
     r"graphene\.|ariadne|mercurius", re.I)
@@ -23,43 +24,44 @@ SCHEMA_CODE = re.compile(
 # all `return next(...)` when the server is not hardened (its seeded default), and the introspection
 # one only blocks `__schema` — crediting them erased DVGA's reviewed corpus truth (introspection on,
 # no depth limit).
-INTROSPECTION_ON = re.compile(r"introspection\s*:\s*(?:true|True)|(?<![\w$])introspection\s*=\s*(?:true|True)")
-INTROSPECTION_OFF = re.compile(r"introspection\s*:\s*(?:false|False)\b|(?<![\w$])introspection\s*=\s*(?:false|False)\b"
+INTROSPECTION_ON = prefiltered(r"introspection\s*:\s*(?:true|True)|(?<![\w$])introspection\s*=\s*(?:true|True)")
+INTROSPECTION_OFF = prefiltered(r"introspection\s*:\s*(?:false|False)\b|(?<![\w$])introspection\s*=\s*(?:false|False)\b"
                                r"|NoSchemaIntrospection|NoIntrospection")
-PLAYGROUND = re.compile(r"playground\s*[:=]\s*(?:true|True)|graphiql\s*[:=]\s*(?:true|True)"
+PLAYGROUND = prefiltered(r"playground\s*[:=]\s*(?:true|True)|graphiql\s*[:=]\s*(?:true|True)"
                         r"|LandingPageGraphQLPlayground|LandingPageLocalDefault")
 # Field suggestions ("Did you mean …?") leak field names even with introspection disabled, so a
 # schema can be rebuilt by brute force (#201, hardened). Only anchored, real controls count:
 # graphql-armor blocks suggestions by default (its umbrella package or the dedicated plugin), and an
 # explicit `…suggestions…=True|true` flag. `max_errors` and a bare option NAME are not evidence — a
 # `disable_field_suggestions=False` would otherwise read as disabled.
-FIELD_SUGGESTIONS_OFF = re.compile(
+FIELD_SUGGESTIONS_OFF = prefiltered(
     r"graphql-armor|blockFieldSuggestions?\b"
     r"|(?:disable|hide|block|no)_?field_?suggestions?\s*[:=]\s*(?:true|True)\b", re.I)
-LIMITING = re.compile(r"graphql-depth-limit|depthLimit|costAnalysis|graphql-cost-analysis|"
+LIMITING = prefiltered(r"graphql-depth-limit|depthLimit|costAnalysis|graphql-cost-analysis|"
                       r"createComplexityLimitRule|query-complexity|graphql-armor")
 
 # --- AppSync / managed GraphQL (REF-PENTEST #2 introspection-via-WAF-bypass, #5 sub-authz) ---
-APPSYNC_MARK = re.compile(r"appsync\.GraphqlApi|CfnGraphQLApi|Definition\.fromSchema|aws-appsync|aws_appsync", re.I)
-AWS_AUTH_DIRECTIVE = re.compile(r"@aws_(?:api_key|iam|oidc|cognito_user_pools|auth|subscribe)")
+APPSYNC_MARK = prefiltered(r"appsync\.GraphqlApi|CfnGraphQLApi|Definition\.fromSchema|aws-appsync|aws_appsync", re.I)
+AWS_AUTH_DIRECTIVE = prefiltered(r"@aws_(?:api_key|iam|oidc|cognito_user_pools|auth|subscribe)")
 # A Subscription field that carries a tenant-scoping arg MUST be authz-bound in its resolver, or any
 # authenticated user can subscribe to any tenant's stream (the cross-group BOLA from the report).
-SUB_BLOCK = re.compile(r"type\s+Subscription\b[^{]*\{([^}]*)\}", re.S)
-TENANT_ARG = re.compile(r"\b(\w+)\s*\(([^)]*\b(?:groupId|group_id|orgId|org_id|tenantId|tenant_id"
+SUB_BLOCK = prefiltered(r"type\s+Subscription\b[^{]*\{([^}]*)\}", re.S)
+TENANT_ARG = prefiltered(r"\b(\w+)\s*\(([^)]*\b(?:groupId|group_id|orgId|org_id|tenantId|tenant_id"
                         r"|workspaceId|accountId|conversationId|channelId)\b[^)]*)\)")
 # Identity-binding signals in a VTL resolver — the field is tied to the CALLER, not a free arg.
-VTL_AUTHZ = re.compile(r"\$ctx(?:tx)?\.identity|\$context\.identity|identity\.(?:sub|username|claims|resolverContext)"
+VTL_AUTHZ = prefiltered(r"\$ctx(?:tx)?\.identity|\$context\.identity|identity\.(?:sub|username|claims|resolverContext)"
                        r"|util\.unauthorized|\bgroupIds?\b[\s\S]{0,80}?\bcontains\b|#if\s*\(\s*!?\s*\$ctx\.identity")
 # Engine-level introspection disable on aws-cdk-lib appsync.GraphqlApi. The REF-PENTEST RETEST
 # proved this IS available and un-bypassable (unlike a WAF string-match) — so a correctly-configured
 # AppSync API must NOT be flagged. This corrects the 0.3.0 false positive that always cried wolf.
-APPSYNC_INTROSPECTION_OFF = re.compile(r"introspectionConfig\s*:\s*[\w.]*\bDISABLED\b")
-APPSYNC_LIMITING = re.compile(r"\bqueryDepthLimit\b|\bresolverCountLimit\b")
+APPSYNC_INTROSPECTION_OFF = prefiltered(r"introspectionConfig\s*:\s*[\w.]*\bDISABLED\b")
+APPSYNC_LIMITING = prefiltered(r"\bqueryDepthLimit\b|\bresolverCountLimit\b")
 
 
 class GraphQLExtractor(Extractor):
     name = "graphql"
     category = "surface"
+    reads_whole_tree = True
 
     def extract(self, ctx: RepoContext, facts: dict) -> dict:
         frameworks = set((facts.get("stack") or {}).get("frameworks", []))
