@@ -336,6 +336,8 @@ class IntegrationsExtractor(Extractor):
                 if host in text:
                     providers.add(label)
                     hit_provider = True
+            if not ctx.in_scope(rel):
+                continue                      # evidence only: the findings below belong to selected files
 
             # --- License / subscription entitlement verification trust (provider-agnostic) ---
             if ((hit_provider or ENTITLEMENT_VERIFY.search(text)) and not SKIP_ACTION_FILE.search(rel)

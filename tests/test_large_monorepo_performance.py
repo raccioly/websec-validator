@@ -7,13 +7,14 @@ import random
 import re
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 import websec_validator.extractors as extractors  # noqa: E402
-from websec_validator.extractors import base, jvm, syntax  # noqa: E402
+from websec_validator.extractors import StackExtractor, base, jvm, prefilter, routes, run_all, syntax  # noqa: E402
 from websec_validator.extractors.prefilter import (  # noqa: E402
     MIN_TEXT, Alternatives, Prefiltered, _alternatives, filtered, prefiltered, required_literals)
 
@@ -63,6 +64,28 @@ class RepeatedReadTests(unittest.TestCase):
         self.ctx.excludes.append("src")
         self.assertEqual(self.ctx.text(self.file), "")
 
+    def test_a_walked_file_resolves_like_the_full_check(self):
+        link_target = self.outer / "outside.py"
+        link_target.write_text("secret = 1\n")
+        (self.root / "src" / "alias.py").symlink_to(self.file)
+        (self.root / "src" / "escape.py").symlink_to(link_target)
+        (self.root / "linked").symlink_to(self.outer, target_is_directory=True)
+        ctx = base.RepoContext(self.root)
+        for path in ctx._files:
+            self.assertEqual(ctx._verified[(path, True)][1], path.resolve(strict=True))
+        names = {ctx.rel(path) for path in ctx._files}
+        self.assertIn("src/alias.py", names)
+        self.assertFalse({"src/escape.py", "linked/outside.py"} & names)
+
+    def test_a_directory_swapped_after_the_walk_is_not_read(self):
+        ctx = base.RepoContext(self.root)
+        other = self.outer / "other"
+        other.mkdir()
+        os.link(self.file, other / "app.py")          # same inode, so only the path check can refuse it
+        (self.root / "src").rename(self.outer / "old")
+        (self.root / "src").symlink_to(other, target_is_directory=True)
+        self.assertEqual(ctx.text(self.file), "")
+
     def test_glob_keeps_walk_order_and_path_semantics(self):
         for rel in ("b/Dockerfile", "a/x/Dockerfile", "Dockerfile", "a/Dockerfile.dev", "a/x/y.sql"):
             path = self.root / rel
@@ -71,7 +94,7 @@ class RepeatedReadTests(unittest.TestCase):
         ctx = base.RepoContext(self.root)
         for pattern in ("**/Dockerfile", "Dockerfile*", "a/**/*", "*.sql", "a/x/*", "**"):
             expected = [path for path in ctx._files
-                        if base._glob_matches(ctx._relative_files[path], pattern)]
+                        if base._glob_matches(path.relative_to(self.root), pattern)]
             self.assertEqual(ctx.glob(pattern), expected, pattern)
 
 
@@ -157,6 +180,41 @@ def _module_patterns():
             yield from visit(f"{info.name}.{name}", value)
 
 
+class ConcurrentNoirTests(unittest.TestCase):
+    # @req specs/003-large-monorepo-scans/spec.md#FR-007
+
+    def scan(self, noir):
+        with tempfile.TemporaryDirectory() as td, patch.object(routes, "_noir_scan", noir):
+            (Path(td) / "app.py").write_text("x = 1\n")
+            return run_all(Path(td), "t")
+
+    def test_noir_runs_while_the_other_extractors_run(self):
+        stack_done = threading.Event()
+        original = StackExtractor.extract
+
+        def stack(extractor, ctx, facts):
+            try:
+                return original(extractor, ctx, facts)
+            finally:
+                stack_done.set()
+
+        def noir(_root, _excludes=None, status=None):
+            status.update(state="ok" if stack_done.wait(30) else "failed", reason="")
+            return [{"url": "/from-noir", "method": "GET"}]
+
+        with patch.object(StackExtractor, "extract", stack):
+            facts = self.scan(noir)
+        self.assertEqual([row["path"] for row in facts["routes"]["endpoints"]], ["/from-noir"])
+
+    def test_a_crash_in_noir_is_an_error_of_the_routes_extractor(self):
+        def noir(*_args):
+            raise RuntimeError("boom")
+
+        facts = self.scan(noir)
+        self.assertIn("boom", facts["routes"]["error"])
+        self.assertEqual(facts["coverage"]["extractors"]["routes"]["outcome"], "error")
+
+
 class PrefilterTests(unittest.TestCase):
     # @req specs/003-large-monorepo-scans/spec.md#FR-007
     # @req specs/003-large-monorepo-scans/spec.md#SC-003
@@ -176,6 +234,17 @@ class PrefilterTests(unittest.TestCase):
         text = "ma\u017fking " + "x" * MIN_TEXT        # the long s matches `s` case-insensitively
         self.assertIsNotNone(re.compile("masking", re.I).search(text))
         self.assertIsNotNone(rx.search(text))
+
+    def test_only_four_characters_outside_ascii_match_an_ascii_letter(self):
+        rx = re.compile(r"[\x00-\x7f]", re.I)
+        found = {chr(code) for code in range(128, sys.maxunicode + 1) if rx.match(chr(code))}
+        self.assertEqual(found, set(prefilter._FOLDS_TO_ASCII))
+
+    def test_accented_text_is_filtered(self):
+        rx = prefiltered("masking|redact", re.I)
+        text = "configura\u00e7\u00e3o " * 60
+        self.assertFalse(rx.possible(text))
+        self.assertEqual([m[0] for m in rx.finditer(text + "MASKING")], ["MASKING"])
 
     def test_every_detector_pattern_agrees_with_the_unfiltered_search(self):
         texts = []
@@ -199,7 +268,7 @@ class PrefilterTests(unittest.TestCase):
         texts = []
         for path in sorted([*(ROOT / "tests").glob("test_*.py"), *(ROOT / "src").rglob("*.py")])[::9]:
             text = path.read_text(encoding="utf-8").encode("ascii", "ignore").decode()
-            texts += [text[:4000], text[-4000:]]
+            texts += [text[:4000], text[-4000:], "\u00e7\u00e3o " + text[2000:5000]]
         checked = reduced = 0
         for name, pattern in _module_patterns():
             candidate = filtered(pattern)

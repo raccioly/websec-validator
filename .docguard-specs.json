@@ -241,7 +241,7 @@
           {
             "requirementId": "FR-001",
             "file": "src/websec_validator/extractors/base.py",
-            "line": 398
+            "line": 406
           },
           {
             "requirementId": "FR-004",
@@ -464,12 +464,17 @@
           {
             "requirementId": "FR-006",
             "file": "tests/test_large_monorepo_performance.py",
-            "line": 22
+            "line": 23
           },
           {
             "requirementId": "FR-007",
             "file": "tests/test_large_monorepo_performance.py",
-            "line": 161
+            "line": 184
+          },
+          {
+            "requirementId": "FR-007",
+            "file": "tests/test_large_monorepo_performance.py",
+            "line": 219
           },
           {
             "requirementId": "FR-008",
@@ -504,12 +509,12 @@
           {
             "requirementId": "SC-003",
             "file": "tests/test_large_monorepo_performance.py",
-            "line": 103
+            "line": 126
           },
           {
             "requirementId": "SC-003",
             "file": "tests/test_large_monorepo_performance.py",
-            "line": 162
+            "line": 220
           }
         ]
       }

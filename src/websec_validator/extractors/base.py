@@ -265,6 +265,14 @@ def is_capacitor_web_copy(root: Path, rel: str) -> bool:
         return False
 
 
+def _relative_text(path: Path, root: Path) -> str:
+    """`path.relative_to(root).as_posix()`, without building a Path for each file of a large tree."""
+    text, prefix = str(path), str(root) + os.sep
+    if text.startswith(prefix):
+        return text[len(prefix):].replace(os.sep, "/")
+    return path.relative_to(root).as_posix()
+
+
 def _glob_matches(relative: Path, pattern: str) -> bool:
     """Path.rglob semantics, including zero or many directories for **."""
     names = relative.parts
@@ -458,7 +466,9 @@ class RepoContext:
         self._files: list[Path] = []
         # Lexical spellings only, bounded by the walked inventory. This is not
         # an authorization cache: resolved targets and file state are rechecked.
-        self._relative_files: dict[Path, Path] = {}
+        self._relative_files: dict[Path, str] = {}
+        self._walking: str | None = None              # the directory `_walk` lists, never a symlink
+        self.build_modules: dict[str, str] = {}       # see jvm.build_module
         self.code_files: list[Path] = []
         # TWO-TIER ANALYSIS SCOPE (`only`). The tree is ALWAYS walked in full — walking is cheap
         # (~0.3s on a 315-file repo) while reading and matching is not, and the walk is what
@@ -494,7 +504,10 @@ class RepoContext:
         self.scope_missed: list[str] = []
         self.stack: dict = {}
         if walk:
-            self._walk()
+            try:
+                self._walk()
+            finally:
+                self._walking = None
             self._apply_scope()
 
     @staticmethod
@@ -528,40 +541,52 @@ class RepoContext:
         path = path if path.is_absolute() else self.root / path
         policy = (path, traversal)
         if not directory:
-            checked = self._recheck(policy)
+            # The traversal policy holds every rule of the direct one, so its approval serves both.
+            checked = self._recheck(policy) or (None if traversal else self._recheck((path, True)))
             if checked is not None:
                 return checked
         try:
             relative = self._relative_files.get(path)
             if relative is None:
-                relative = path.relative_to(self.root)
+                relative = _relative_text(path, self.root)
         except ValueError:
             self._skip(path, "outside_root")
             return None
-        if ".." in relative.parts:
+        parts = relative.split("/")
+        if ".." in parts:
             self._skip(path, "outside_root")
             return None
-        if any(part.casefold() == ".local" for part in relative.parts):
+        if any(part.casefold() == ".local" for part in parts):
             self._skip(path, "private")
             return None
-        if self._excluded(relative.as_posix()):
+        if self._excluded(relative):
             self._skip(path, "excluded")
             return None
-        if traversal and any(part in SKIP_DIRS for part in role_parts(relative.as_posix(), directory=directory)):
+        if traversal and any(part in SKIP_DIRS for part in role_parts(relative, directory=directory)):
             self._skip(path, "skip_directory")
             return None
         try:
+            if traversal and not directory and self._walking is not None and str(path.parent) == self._walking:
+                # The walk approved this directory and enters no symlink, so a regular file in it
+                # resolves to its own path. A symlink takes the full check below. `_open_file` opens
+                # each component without following links, so a directory swapped later is refused.
+                info = os.lstat(path)
+                if stat.S_ISREG(info.st_mode):
+                    resolved = self._resolved_root / relative
+                    self._verified[policy] = (tuple(self.excludes), resolved, self._identity(info))
+                    return path, resolved, info
             resolved = path.resolve(strict=True)
-            target = resolved.relative_to(self._resolved_root)
-            if any(part.casefold() == ".local" for part in target.parts):
-                self._skip(path, "private")
-                return None
-            if self._excluded(target.as_posix()):
-                self._skip(path, "excluded")
-                return None
-            if traversal and any(part in SKIP_DIRS for part in role_parts(target.as_posix(), directory=directory)):
-                self._skip(path, "skip_directory")
-                return None
+            target = _relative_text(resolved, self._resolved_root)
+            if target != relative:            # an alias: its target must pass the same rules
+                if any(part.casefold() == ".local" for part in target.split("/")):
+                    self._skip(path, "private")
+                    return None
+                if self._excluded(target):
+                    self._skip(path, "excluded")
+                    return None
+                if traversal and any(part in SKIP_DIRS for part in role_parts(target, directory=directory)):
+                    self._skip(path, "skip_directory")
+                    return None
             info = resolved.stat()
         except ValueError:
             self._skip(path, "outside_root")
@@ -642,6 +667,7 @@ class RepoContext:
                     continue
                 kept.append(name)
             dirs[:] = kept
+            self._walking = str(parent)
             for name in sorted(files):
                 self.files_seen += 1
                 if self.files_seen > MAX_WALK_FILES:
@@ -652,7 +678,7 @@ class RepoContext:
                 if allowed is None:
                     continue
                 self._files.append(path)
-                self._relative_files[path] = path.relative_to(self.root)
+                self._relative_files[path] = _relative_text(path, self.root)
                 suffix = path.suffix.lower()
                 self.file_types[suffix or "<none>"] = self.file_types.get(suffix or "<none>", 0) + 1
                 dialect = classify_dialect(path, self.rel(path), allowed[1]) if suffix in _DIALECT_SUFFIXES else None
@@ -800,7 +826,7 @@ class RepoContext:
     def rel(self, path: Path) -> str:
         relative = self._relative_files.get(path)
         if relative is not None:
-            return relative.as_posix()
+            return relative
         key = str(path)
         relative = self._rel_text.get(key)
         if relative is None:
@@ -1015,9 +1041,7 @@ class RepoContext:
         out = []
         for path in self._name_candidates(pattern.rsplit("/", 1)[-1]):
             relative = self._relative_files.get(path)
-            if relative is None:
-                relative = path.relative_to(self.root)
-            if not _glob_matches(relative, pattern):
+            if not _glob_matches(Path(relative) if relative is not None else path.relative_to(self.root), pattern):
                 continue
             if self._allowed(path, traversal=True) is None:
                 continue
@@ -1041,7 +1065,7 @@ class RepoContext:
         if self._extension_manifests is not None:
             return list(self._extension_manifests)
         candidates = sorted((path for path in self._files if path.name == "manifest.json"),
-                            key=lambda path: (len(self._relative_files.get(path, path).parts), str(path)))
+                            key=lambda path: (self.rel(path).count("/"), str(path)))
         found = []
         for path in candidates:
             allowed = self._allowed(path, traversal=True)

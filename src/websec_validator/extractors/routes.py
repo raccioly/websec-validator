@@ -248,6 +248,13 @@ def _noir_scan(root: Path, extra_excludes: list | None = None, status: dict | No
             pass
 
 
+def run_noir(ctx) -> tuple[list | None, dict]:
+    """(endpoints, status) of `_noir_scan`. `run_all` starts it in a thread: Noir is a separate
+    process, so it can work while the other extractors run."""
+    status: dict = {}
+    return _noir_scan(ctx.root, getattr(ctx, "excludes", None), status), status
+
+
 def _normalize_noir(eps: list) -> tuple:
     """→ (app_routes, spec_derived_routes). Routes whose source file is a vendored API
     spec are split out so they don't generate phantom findings (B1)."""
@@ -689,8 +696,8 @@ class RoutesExtractor(Extractor):
         # Route composition (mounts, URL includes, tRPC chains) crosses files, so the map is always
         # built from the whole tree. The selection decides which routes are reported.
         selection, ctx = ctx, getattr(ctx, "whole_tree", lambda: ctx)()
-        noir_status: dict = {}
-        eps = _noir_scan(ctx.root, getattr(ctx, "excludes", None), noir_status)
+        started = getattr(ctx, "noir", None)
+        eps, noir_status = started.result() if started else run_noir(ctx)
         # A stub/mock that ignores `status` leaves it empty: infer the legacy reading from `eps`.
         noir_status.setdefault("state", "ok" if eps is not None else "absent")
         noir_status.setdefault("reason", "")

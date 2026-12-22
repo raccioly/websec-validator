@@ -197,12 +197,20 @@ BUILD_FILES = ("pom.xml", "build.gradle", "build.gradle.kts")
 def build_module(ctx, rel: str) -> str:
     """Directory (repo-relative, "" for the root) of the nearest Maven/Gradle build file."""
     directory = posixpath.dirname(rel.replace("\\", "/"))
-    while True:
-        if any((ctx.root / directory / name).is_file() for name in BUILD_FILES):
-            return directory
-        if not directory:
-            return ""
+    try:
+        known = ctx.build_modules             # directory → module, shared by every caller in one run
+    except AttributeError:
+        known = {}
+    passed = []
+    while directory not in known:
+        passed.append(directory)
+        if not directory or any((ctx.root / directory / name).is_file() for name in BUILD_FILES):
+            known[directory] = directory
+            break
         directory = posixpath.dirname(directory)
+    module = known[directory]
+    known.update(dict.fromkeys(passed, module))
+    return module
 
 
 def _build_text(ctx, module: str) -> str:

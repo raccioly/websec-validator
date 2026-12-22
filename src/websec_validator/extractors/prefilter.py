@@ -74,13 +74,17 @@ def required_literals(pattern: re.Pattern) -> tuple[str, ...]:
                         if not any(other != value and other in value for other in literals)))
 
 
-_lowered: tuple[str, str] = ("", "")      # the last text and its lowercase form
+# The only characters outside ASCII that match an ASCII letter with IGNORECASE (i, i, s, k).
+_FOLDS_TO_ASCII = "\u0130\u0131\u017f\u212a"
+_lowered: tuple[str, "str | None"] = ("", "")      # the last text and its lowercase form
 
 
-def _lower(text: str) -> str:
+def _lower(text: str) -> str | None:
+    """The text to look for lowercase ASCII literals in; None when that would not be exact."""
     global _lowered
     if _lowered[0] is not text:
-        _lowered = (text, text.lower())
+        exact = text.isascii() or not any(char in text for char in _FOLDS_TO_ASCII)
+        _lowered = (text, text.lower() if exact else None)
     return _lowered[1]
 
 
@@ -101,10 +105,9 @@ class Prefiltered:
         if len(text) < MIN_TEXT:
             return True
         if self._fold:
-            # Outside ASCII, case-insensitive matching has pairs that `lower()` does not produce.
-            if not text.isascii():
-                return True
             text = _lower(text)
+            if text is None:
+                return True
         for literal in self._literals:
             if literal in text:
                 return True
@@ -170,9 +173,9 @@ class Alternatives(Prefiltered):
         if len(text) < MIN_TEXT:
             return self._pattern
         if self._fold:
-            if not text.isascii():
-                return self._pattern
             text = _lower(text)
+            if text is None:
+                return self._pattern
         kept = []
         for index, (_source, literals) in enumerate(self._parts):
             if not literals:
