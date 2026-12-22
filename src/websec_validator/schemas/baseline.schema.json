@@ -122,6 +122,65 @@
           },
           "kev": {
             "type": "boolean"
+          },
+          "members": {
+            "type": "array",
+            "description": "The routes of a grouped finding (rule `central-auth-unresolved`).",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "fingerprint"
+              ],
+              "properties": {
+                "fingerprint": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "CRITICAL",
+                    "HIGH",
+                    "MEDIUM",
+                    "LOW",
+                    "INFO",
+                    "UNKNOWN"
+                  ]
+                }
+              }
+            }
+          },
+          "occurrences": {
+            "type": "object",
+            "description": "Accepted findings for each severity, when more than one finding has this identity.",
+            "additionalProperties": false,
+            "properties": {
+              "CRITICAL": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "HIGH": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "MEDIUM": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "LOW": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "INFO": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "UNKNOWN": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
           }
         }
       }

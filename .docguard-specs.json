@@ -293,17 +293,17 @@
           {
             "requirementId": "FR-004",
             "file": "tests/test_lifecycle.py",
-            "line": 107
+            "line": 117
           },
           {
             "requirementId": "FR-004",
             "file": "tests/test_lifecycle.py",
-            "line": 293
+            "line": 303
           },
           {
             "requirementId": "FR-004",
             "file": "tests/test_lifecycle.py",
-            "line": 308
+            "line": 318
           },
           {
             "requirementId": "FR-005",

@@ -54,6 +54,16 @@ class IdentityTests(unittest.TestCase):
                 self.assertEqual([row["baseline_state"] for row in ledger["findings"]], expected, current)
                 self.assertEqual(state["no_longer_observed_count"], 0)
 
+    def test_the_schema_declares_each_field_of_an_entry(self):
+        schema = json.loads((Path(baseline.__file__).parent / "schemas" / "baseline.schema.json").read_text())
+        declared = schema["properties"]["entries"]["items"]["properties"]
+        group = finding(rule_id="central-auth-unresolved", members=[{"fingerprint": "f", "severity": "LOW", "path": "/a"}])
+        for row in baseline.build_compact({"findings": [finding(), finding(), group]})["entries"]:
+            self.assertLessEqual(set(row), set(declared))
+            self.assertLessEqual(set(row.get("occurrences", {})), set(declared["occurrences"]["properties"]))
+            for member in row.get("members", []):
+                self.assertLessEqual(set(member), set(declared["members"]["items"]["properties"]))
+
     def test_a_malformed_occurrence_count_accepts_nothing_more(self):
         entry = baseline.build_compact(baseline.annotate({"findings": [finding()]}))["entries"][0]
         for bad in ({"HIGH": True}, {"HIGH": -5}, {"HIGH": "9"}, [9], {"HIGH": 10**9}):
